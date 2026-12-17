@@ -89,7 +89,7 @@ export default async function ClipPage({ params, searchParams }: PageProps) {
         : [];
 
     // L'image du lecteur est attendue, celles des clips liés se préparent pendant ce temps.
-    await prepareFrames([clip.frame, ...clip.versions.map(v => v.frame), ...related.map(c => c.frame)], 1);
+    prepareFrames([clip.frame, ...clip.versions.map(v => v.frame), ...related.map(c => c.frame)], 1);
 
     const posterUrl = clip.poster
         ? (clip.poster.startsWith('http') ? clip.poster : `https://sakugaa.com${clip.poster}`)

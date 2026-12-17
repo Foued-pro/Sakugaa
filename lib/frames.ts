@@ -3,8 +3,6 @@ import { edgeCache, runInBackground } from '@/lib/edge-cache';
 import { frameKey } from '@/lib/frame-key';
 
 const SITE = 'https://sakugaa.com';
-/** Les images visibles à l'ouverture : la page les attend, mais pas plus longtemps que ça. */
-const MAX_WAIT_MS = 4_000;
 /** Cloudflare refuse les extractions au-delà d'un certain nombre à la fois. */
 const AT_ONCE = 3;
 
@@ -20,10 +18,11 @@ async function prepare(frame: string, self: NonNullable<Env['WORKER_SELF_REFEREN
 }
 
 /**
- * Fabrique les images nettes qui n'existent pas encore, avant d'envoyer la page.
- * Les premières sont attendues, les suivantes se font en arrière-plan.
+ * Fabrique en arrière-plan les images nettes du bas de la liste, pour qu'elles soient
+ * prêtes quand on y descend. La page n'attend pas : le navigateur demande lui-même
+ * les premières et montre la miniature floutée en attendant.
  */
-export async function prepareFrames(frames: string[], visible = 9): Promise<void> {
+export function prepareFrames(frames: string[], visible = 9): void {
     let self: Env['WORKER_SELF_REFERENCE'];
     try {
         self = (getCloudflareContext().env as unknown as Env).WORKER_SELF_REFERENCE;
@@ -33,15 +32,12 @@ export async function prepareFrames(frames: string[], visible = 9): Promise<void
     const cache = edgeCache();
     if (!self || !cache || process.env.NODE_ENV === 'development') return;
 
-    const all = [...new Set(frames.filter(Boolean))];
+    const later = [...new Set(frames.filter(Boolean))].slice(visible);
     const run = async (list: string[]) => {
         const queue = [...list];
         await Promise.all(Array.from({ length: AT_ONCE }, async () => {
             for (let frame = queue.shift(); frame; frame = queue.shift()) await prepare(frame, self, cache).catch(() => {});
         }));
     };
-    // Les images visibles d'abord : les autres ne leur prennent pas de temps.
-    const first = run(all.slice(0, visible));
-    runInBackground(first.then(() => run(all.slice(visible))));
-    await Promise.race([first, new Promise(resolve => setTimeout(resolve, MAX_WAIT_MS))]);
+    if (later.length) runInBackground(run(later));
 }

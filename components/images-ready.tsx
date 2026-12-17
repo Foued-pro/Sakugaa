@@ -2,7 +2,8 @@
 
 import { use, useEffect, useState } from "react";
 
-const MAX_WAIT_MS = 3_000;
+/** Les miniatures sont petites : au-delà, la page s'affiche quand même. */
+const MAX_WAIT_MS = 800;
 const loads = new Map<string, Promise<unknown>>();
 let browsing = false;
 
