@@ -1,3 +1,4 @@
+import { BrowsingStarted } from "@/components/images-ready";
 import type { Metadata } from "next";
 import { DM_Sans, Instrument_Serif } from "next/font/google";
 import "./globals.css";
@@ -61,6 +62,7 @@ export default function RootLayout({
             <link rel="preconnect" href="https://www.sakugabooru.com" />
         </head>
         <body className={`${dmSans.variable} ${instrumentSerif.variable} font-sans antialiased bg-background text-foreground`}>
+        <BrowsingStarted />
         <Navbar />
         {children}
         <Footer />

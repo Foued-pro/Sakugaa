@@ -6,6 +6,7 @@ import { ArtistSearch } from '@/components/artist-search';
 import { CARD_GRID, CONTAINER } from '@/components/card-grid';
 import { MediaCard } from '@/components/media-card';
 import { Pagination } from '@/components/pagination';
+import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
 import { artistHref } from '@/lib/featured-artists';
 import { frameUrl, imageUrl, videoUrl } from '@/lib/proxy';
 import { prettyTag } from '@/lib/pretty-tag';
@@ -42,7 +43,8 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
 
 export default async function ArtistsPage({ searchParams }: PageProps) {
     const page = await parsePage(searchParams);
-    const artists = ARTISTS.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+    const artists = ARTISTS.slice((page - 1) * PER_PAGE, page * PER_PAGE)
+        .map(([name, count]) => ({ name, count, clip: bestClip(name) }));
     const hasNext = ARTISTS.length > page * PER_PAGE;
 
     return (
@@ -56,19 +58,20 @@ export default async function ArtistsPage({ searchParams }: PageProps) {
                     <ArtistSearch />
                 </div>
 
+                <ReadyFrames clips={artists.map(({ clip }) => clip)} />
                 {artists.length === 0 ? (
                     <p className="text-muted-foreground">No animators on this page. <Link href="/artists" className="underline text-foreground">Back to the first page</Link></p>
                 ) : (
                     <div className={CARD_GRID}>
-                        {artists.map(([name, count], i) => (
+                        {artists.map(({ name, count, clip }, i) => (
                             <MediaCard
                                 key={name}
                                 href={artistHref(name)}
-                                clip={bestClip(name)}
+                                clip={clip}
                                 alt={`Best clip by ${prettyTag(name)}`}
                                 title={prettyTag(name)}
                                 subtitle={`${count.toLocaleString('en-US')} clips`}
-                                priority={i < 3}
+                                priority={i < VISIBLE_CARDS}
                             />
                         ))}
                     </div>

@@ -31,7 +31,7 @@ export function ClipImage({ frame, poster, alt, priority = false }: ClipImagePro
             height={720}
             loading={priority ? 'eager' : 'lazy'}
             fetchPriority={priority ? 'high' : 'auto'}
-            decoding="async"
+            decoding={priority ? 'sync' : 'async'}
             onError={() => setFailed(true)}
             // Texte masqué : sinon il s'affiche sur la carte pendant le chargement.
             className="absolute inset-0 w-full h-full object-cover text-transparent"

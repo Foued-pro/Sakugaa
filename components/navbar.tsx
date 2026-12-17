@@ -5,6 +5,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { CONTAINER } from "@/components/card-grid"
+import { HoverLink } from "@/components/hover-link"
+import { PendingLabel } from "@/components/link-pending"
 import { recordVisit } from "@/lib/nav-history"
 
 const navLinks = [
@@ -148,11 +150,10 @@ export function Navbar() {
                         {navLinks.map((link, i) => {
                             const active = i === activeIndex
                             return (
-                                <Link
+                                <HoverLink
                                     key={link.name}
                                     ref={(el) => { itemRefs.current[i] = el }}
                                     href={link.href}
-                                    prefetch={link.href === '/about' ? null : false}
                                     aria-current={active ? 'page' : undefined}
                                     onPointerEnter={() => moveHoverPill(i)}
                                     className={`relative z-10 px-3 lg:px-4 py-1.5 rounded-full text-sm font-medium active:scale-95 transition-[transform,color] duration-200 ${
@@ -161,8 +162,8 @@ export function Navbar() {
                                             : 'text-foreground/75 hover:text-foreground'
                                     }`}
                                 >
-                                    {link.name}
-                                </Link>
+                                    <PendingLabel>{link.name}</PendingLabel>
+                                </HoverLink>
                             )
                         })}
                     </div>

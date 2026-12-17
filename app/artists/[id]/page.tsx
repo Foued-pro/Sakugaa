@@ -5,6 +5,7 @@ import { ArrowRight } from 'lucide-react';
 import { BackLink } from '@/components/back-link';
 import { CONTAINER } from '@/components/card-grid';
 import { ClipGrid } from '@/components/clip-card';
+import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
 import { artistHref, FEATURED_ARTISTS } from '@/lib/featured-artists';
 import { getClips, PAGE_SIZE, prettyTag, resolveArtist } from '@/lib/sakuga';
 
@@ -55,7 +56,8 @@ export default async function ArtistPage({ params }: PageProps) {
                     <p className="text-muted-foreground">{resolved.count.toLocaleString('en-US')} clips</p>
                 </div>
 
-                <ClipGrid clips={clips} priorityCount={3} />
+                <ReadyFrames clips={clips} />
+                <ClipGrid clips={clips} priorityCount={VISIBLE_CARDS} />
 
                 {clips.length >= PAGE_SIZE && (
                     <div className="flex justify-center mt-14">

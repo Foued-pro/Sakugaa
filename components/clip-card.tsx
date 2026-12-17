@@ -41,13 +41,3 @@ export function ClipGrid({ clips, priorityCount = 0 }: { clips: ClipCardData[]; 
         </div>
     );
 }
-
-export function ClipGridSkeleton({ count = 9 }: { count?: number }) {
-    return (
-        <div className={CARD_GRID} role="status" aria-label="Loading clips">
-            {Array.from({ length: count }, (_, i) => (
-                <div key={i} className="aspect-video border border-border bg-card rounded-2xl animate-pulse" />
-            ))}
-        </div>
-    );
-}

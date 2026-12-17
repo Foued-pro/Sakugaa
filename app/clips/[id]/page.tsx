@@ -8,6 +8,7 @@ import { clipLabel, ClipGrid } from '@/components/clip-card';
 import { ClipImageViewer } from '@/components/clip-image-viewer';
 import { ClipPlayer } from '@/components/clip-player';
 import { DownloadButton } from '@/components/download-button';
+import { prepareFrames } from '@/lib/frames';
 import { artistHref } from '@/lib/featured-artists';
 import { imageUrl } from '@/lib/proxy';
 import { getClip, getClips, prettyTag } from '@/lib/sakuga';
@@ -73,6 +74,9 @@ export default async function ClipPage({ params }: PageProps) {
     const related = relatedTag
         ? (await getClips(`${relatedTag} order:score`, 1, 7, 3600).catch(() => [])).filter(c => c.id !== clip.id).slice(0, 6)
         : [];
+
+    // L'image du lecteur est attendue, celles des clips liés se préparent pendant ce temps.
+    await prepareFrames([clip.frame, ...related.map(c => c.frame)], 1);
 
     const posterUrl = clip.poster
         ? (clip.poster.startsWith('http') ? clip.poster : `https://sakugaa.com${clip.poster}`)

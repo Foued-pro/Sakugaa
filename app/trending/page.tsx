@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { Suspense } from 'react';
 import { CONTAINER } from '@/components/card-grid';
-import { ClipGrid, ClipGridSkeleton } from '@/components/clip-card';
+import { ClipGrid } from '@/components/clip-card';
+import { HoverLink } from '@/components/hover-link';
+import { PendingLabel } from '@/components/link-pending';
 import { Pagination } from '@/components/pagination';
+import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
 import { daysAgo, getClips, PAGE_SIZE, SAFE_TAGS } from '@/lib/sakuga';
 
 export const dynamic = 'force-dynamic';
@@ -45,8 +46,9 @@ async function Results({ period, page }: { period: Period; page: number }) {
     const clips = await getClips(`order:score date:>=${daysAgo(PERIODS[period])} ${SAFE_TAGS}`, page, PAGE_SIZE, 1800);
     return (
         <>
+            <ReadyFrames clips={clips} />
             {clips.length > 0
-                ? <ClipGrid clips={clips} priorityCount={3} />
+                ? <ClipGrid clips={clips} priorityCount={VISIBLE_CARDS} />
                 : <p className="py-24 text-center text-muted-foreground">No more clips for this {period}.</p>}
             <Pagination page={page} hasNext={clips.length >= PAGE_SIZE} href={next => trendingHref(period, next)} />
         </>
@@ -66,21 +68,18 @@ export default async function TrendingPage({ searchParams }: PageProps) {
                     </div>
                     <nav aria-label="Period" className="flex gap-1 p-1 self-start sm:self-auto rounded-full border border-border bg-card">
                         {(Object.keys(PERIODS) as Period[]).map(name => (
-                            <Link
+                            <HoverLink
                                 key={name}
                                 href={trendingHref(name)}
-                                prefetch={false}
                                 aria-current={name === period ? 'page' : undefined}
                                 className={`px-5 py-2 rounded-full text-sm font-medium transition-colors duration-200 ${name === period ? 'bg-[#2C2C38] text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                             >
-                                This {name}
-                            </Link>
+                                <PendingLabel>This {name}</PendingLabel>
+                            </HoverLink>
                         ))}
                     </nav>
                 </div>
-                <Suspense key={trendingHref(period, page)} fallback={<ClipGridSkeleton />}>
-                    <Results period={period} page={page} />
-                </Suspense>
+                <Results period={period} page={page} />
             </div>
         </main>
     );

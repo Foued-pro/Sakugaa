@@ -1,5 +1,6 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { edgeCache, fetchWithTimeout, runInBackground } from '@/lib/edge-cache';
+import { edgeCache, fetchWithTimeout } from '@/lib/edge-cache';
+import { frameKey } from '@/lib/frames';
 import { findTrailingIndex, joinHeadAndIndex } from '@/lib/mp4';
 
 /**
@@ -72,7 +73,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
     if (process.env.NODE_ENV === 'development') return Response.redirect(`https://sakugaa.com/api/frame/${file}`);
 
     const cache = edgeCache();
-    const key = `${new URL(request.url).origin}/api/frame/${file.toLowerCase()}?w=${WIDTH}&blank=${BLANK_BYTES}`;
+    const key = frameKey(file);
     const hit = await cache?.match(key).catch(() => undefined);
     if (hit) return hit.headers.get('content-type') === 'image/jpeg' ? hit : new Response('Not found', { status: 404 });
 
@@ -92,6 +93,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
         ? new Response(image, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': `public, max-age=${MONTH}, immutable` } })
         // Échec mémorisé une heure, pour ne pas relire la vidéo à chaque visite.
         : new Response('failed', { headers: { 'Content-Type': 'text/plain', 'Cache-Control': `public, max-age=${HOUR}` } });
-    if (cache) runInBackground(cache.put(key, response.clone()));
+    // Attendu : la page envoyée juste après doit trouver l'image dans le cache.
+    await cache?.put(key, response.clone()).catch(() => {});
     return image ? response : new Response('Not found', { status: 404, headers: { 'Cache-Control': `public, max-age=${HOUR}` } });
 }

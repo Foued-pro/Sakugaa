@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Suspense } from 'react';
 import { CONTAINER } from '@/components/card-grid';
-import { ClipGrid, ClipGridSkeleton } from '@/components/clip-card';
+import { ClipGrid } from '@/components/clip-card';
+import { PendingLabel } from '@/components/link-pending';
 import { Pagination } from '@/components/pagination';
+import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
 import { TagSearch } from '@/components/tag-search';
 import { getClips, PAGE_SIZE, prettyTag } from '@/lib/sakuga';
 
@@ -64,7 +65,8 @@ async function Results({ tags, page }: { tags: string[]; page: number }) {
 
     return (
         <>
-            <ClipGrid clips={clips} priorityCount={3} />
+            <ReadyFrames clips={clips} />
+            <ClipGrid clips={clips} priorityCount={VISIBLE_CARDS} />
             <Pagination page={page} hasNext={clips.length >= PAGE_SIZE} href={next => listHref(tags, next)} />
         </>
     );
@@ -102,7 +104,7 @@ export default async function AnimationsPage({ searchParams }: PageProps) {
                                             : 'bg-card text-muted-foreground border-border hover:border-white/30 hover:text-foreground'
                                     }`}
                                 >
-                                    {prettyTag(tag)}
+                                    <PendingLabel>{prettyTag(tag)}</PendingLabel>
                                 </Link>
                             );
                         })}
@@ -111,9 +113,7 @@ export default async function AnimationsPage({ searchParams }: PageProps) {
             </div>
 
             <div className={`${CONTAINER} pb-20 min-h-[60vh]`}>
-                <Suspense key={listHref(tags, page)} fallback={<ClipGridSkeleton />}>
-                    <Results tags={tags} page={page} />
-                </Suspense>
+                <Results tags={tags} page={page} />
             </div>
         </main>
     );

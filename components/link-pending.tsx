@@ -12,3 +12,9 @@ export function LinkPending() {
         </span>
     );
 }
+
+/** Même principe pour un lien texte : il clignote doucement jusqu'à l'arrivée de la page. */
+export function PendingLabel({ children }: { children: React.ReactNode }) {
+    const { pending } = useLinkStatus();
+    return <span className={`inline-flex items-center gap-1.5 ${pending ? 'animate-pulse' : ''}`}>{children}</span>;
+}
