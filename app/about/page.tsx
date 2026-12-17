@@ -1,100 +1,56 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Columns2, Heart, Eye, Users } from "lucide-react";
 
 export const metadata: Metadata = {
     title: "About",
-    description: "Sakugaa is a modern interface for Sakugabooru, built to celebrate the art of Japanese animation.",
+    description: "Sakugaa is a site for watching anime animation clips from Sakugabooru, frame by frame and next to their original drawings.",
 };
+
+const link = "text-foreground underline decoration-white/30 underline-offset-4 hover:decoration-white";
 
 export default function AboutPage() {
     return (
         <main className="min-h-screen bg-background text-foreground">
             <div className="pt-32 pb-20 px-5 md:px-10">
-                <div className="max-w-4xl mx-auto">
-                    <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-foreground leading-[1.05]">
-                        {"The art of animation "}
-                        <span className="font-serif italic text-muted-foreground block mt-1">deserves better.</span>
-                    </h1>
+                <div className="max-w-2xl mx-auto">
+                    <h1 className="text-4xl md:text-5xl font-bold tracking-tight leading-[1.05]">About Sakugaa</h1>
 
-                    <p className="text-lg text-muted-foreground mt-7 max-w-2xl leading-relaxed">
-                        Sakugabooru is the reference for discovering the best moments of anime animation,
-                        作画 (sakuga). The database is excellent, the design much less so. Sakugaa is an
-                        attempt to give it the interface it deserves.
-                    </p>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-14">
-                        <div className="bg-card rounded-2xl p-7 border border-border">
-                            <div className="w-11 h-11 rounded-full bg-surface-muted flex items-center justify-center mb-4">
-                                <Eye className="w-5 h-5 text-foreground" />
-                            </div>
-                            <h3 className="text-lg font-bold text-foreground mb-2">Curated Clips</h3>
-                            <p className="text-muted-foreground text-sm leading-relaxed">
-                                Thousands of clips from Sakugabooru, displayed with the visual
-                                quality they deserve.
-                            </p>
-                        </div>
-
-                        <div className="bg-card rounded-2xl p-7 border border-border">
-                            <div className="w-11 h-11 rounded-full bg-surface-muted flex items-center justify-center mb-4">
-                                <Columns2 className="w-5 h-5 text-foreground" />
-                            </div>
-                            <h3 className="text-lg font-bold text-foreground mb-2">Drawings, Side by Side</h3>
-                            <p className="text-muted-foreground text-sm leading-relaxed">
-                                When a clip has its original drawings, Sakugaa finds the matching
-                                frames and plays both together.{" "}
-                                <Link href="/clips/324086?compare=1" prefetch={false} className="text-foreground underline decoration-white/30 underline-offset-4 hover:decoration-white">See an example</Link>
-                            </p>
-                        </div>
-
-                        <div className="bg-card rounded-2xl p-7 border border-border">
-                            <div className="w-11 h-11 rounded-full bg-surface-muted flex items-center justify-center mb-4">
-                                <Heart className="w-5 h-5 text-foreground" />
-                            </div>
-                            <h3 className="text-lg font-bold text-foreground mb-2">Celebrate Artists</h3>
-                            <p className="text-muted-foreground text-sm leading-relaxed">
-                                Discover the animators behind iconic scenes, from Yutaka Nakamura to
-                                Megumi Ishitani.
-                            </p>
-                        </div>
-
-                        <div className="bg-card rounded-2xl p-7 border border-border">
-                            <div className="w-11 h-11 rounded-full bg-surface-muted flex items-center justify-center mb-4">
-                                <Users className="w-5 h-5 text-foreground" />
-                            </div>
-                            <h3 className="text-lg font-bold text-foreground mb-2">Open Platform</h3>
-                            <p className="text-muted-foreground text-sm leading-relaxed">
-                                Built on the Sakugabooru API. Community-driven data, modern interface,
-                                free for everyone.
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="mt-14 pt-12 border-t border-border">
-                        <h2 className="text-2xl font-bold text-foreground mb-3">Built by</h2>
-                        <p className="text-muted-foreground leading-relaxed max-w-xl">
-                            Sakugaa is a project by <span className="font-semibold text-foreground">Foued Attar</span>,
-                            developer, anime enthusiast, and sakuga appreciator. Built with Next.js and
-                            deployed on Cloudflare.
+                    <div className="mt-8 space-y-5 text-lg text-muted-foreground leading-relaxed">
+                        <p>
+                            Sakugaa is a site for watching sakuga, the standout animation cuts in anime. The clips and
+                            their tags come from <a href="https://www.sakugabooru.com" target="_blank" rel="noopener noreferrer" className={link}>Sakugabooru</a>,
+                            where the community uploads and credits them. Sakugaa is not affiliated with Sakugabooru:
+                            it shows the same clips in a different way.
                         </p>
-                        <div className="flex gap-3 mt-6">
-                            <Link
-                                href="/animations"
-                                prefetch={false}
-                                className="group btn-smooth flex items-center gap-2 px-6 py-3 rounded-full border border-white/15 bg-[#23232C] text-foreground text-sm font-semibold hover:bg-[#2E2E3A] hover:border-white/30"
-                            >
-                                Explore Clips <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                            </Link>
-                            <a
-                                href="https://github.com/foufouadi/sakugaa"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="btn-smooth flex items-center gap-2 px-6 py-3 rounded-full border border-border bg-card text-sm font-medium text-foreground hover:border-white/35"
-                            >
-                                GitHub
-                            </a>
-                        </div>
                     </div>
+
+                    <h2 className="mt-14 text-2xl font-bold">What you can do here</h2>
+                    <ul className="mt-5 space-y-4 text-muted-foreground leading-relaxed list-disc pl-5 marker:text-white/30">
+                        <li>
+                            <strong className="text-foreground">Go frame by frame</strong>, slow a cut down to 0.1×, or loop
+                            a short part of it.
+                        </li>
+                        <li>
+                            <strong className="text-foreground">Watch a cut next to its drawings.</strong> When a clip has
+                            its key animation on Sakugabooru, Sakugaa lines up both videos on the same frame and plays them
+                            together. <Link href="/clips/324086?compare=1" prefetch={false} className={link}>See an example</Link>
+                        </li>
+                        <li>
+                            <strong className="text-foreground">Find clips</strong> by animator, series or technique, and save
+                            the ones you like. With an account, your favorites follow you on every device and you can comment.
+                        </li>
+                    </ul>
+
+                    <h2 className="mt-14 text-2xl font-bold">Who makes it</h2>
+                    <p className="mt-5 text-muted-foreground leading-relaxed">
+                        Sakugaa is a solo project by Foued Attar. Something broken, or an idea? Write through
+                        the <Link href="/contact" className={link}>contact page</Link> or
+                        on <a href="https://www.tiktok.com/@sakugaa" target="_blank" rel="noopener noreferrer" className={link}>TikTok</a>.
+                        The code is open on <a href="https://github.com/foufouadi/sakugaa" target="_blank" rel="noopener noreferrer" className={link}>GitHub</a>.
+                    </p>
+                    <p className="mt-5 text-sm text-muted-foreground leading-relaxed">
+                        The clips belong to their studios and rights holders. See the <Link href="/legal" className={link}>legal notice</Link> for details.
+                    </p>
                 </div>
             </div>
         </main>
