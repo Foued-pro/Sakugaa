@@ -1,14 +1,14 @@
 "use client";
 
 import { ArrowLeftRight, ChevronLeft, ChevronRight, Columns2, Layers2, Pause, Play, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { ClipPlayer, iconButton, SpeedPicker, type ClipPlayerHandle } from "@/components/clip-player";
 import { LEFT_OF_CUT, moveCut, Reveal, RIGHT_OF_CUT } from "@/components/reveal";
 import { SharedTimeline } from "@/components/shared-timeline";
 import { HoldButton } from "@/components/hold-button";
 import { caption, Thumbnail, thumbnailClass } from "@/components/clip-thumbnail";
 import { MatchPreview, MatchProgressBar, showProgress } from "@/components/match-progress";
-import { matchClips, type Match } from "@/lib/align";
+import { matchClips, unlockVideos, type Match } from "@/lib/align";
 import type { ClipVersion } from "@/app/type/sakugabooru";
 
 const MIDDLE_OF_FIRST_FRAME = 1001 / 48000;
@@ -34,6 +34,15 @@ interface SideProps {
     /** Partie visible de ce côté, pour celui qui est posé au-dessus. */
     clip?: string | undefined;
 }
+
+const PHONE = '(max-width: 1023px)';
+const watchPhone = (change: () => void) => {
+    const query = window.matchMedia(PHONE);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+};
+/** Écran étroit : les deux vidéos sont l'une sous l'autre. */
+const usePhone = () => useSyncExternalStore(watchPhone, () => window.matchMedia(PHONE).matches, () => false);
 
 /** Attend d'avoir de quoi lire : lancer un côté avant l'autre casserait le calage. */
 function ready(video: HTMLVideoElement): Promise<void> {
@@ -77,7 +86,7 @@ function Side({ title, versions, selected, onSelect, playerRef, searching, src, 
             {versions.length > 1 && !stacked && (
                 <ul className="flex gap-2 overflow-x-auto mt-3 pb-2">
                     {versions.map(version => (
-                        <li key={version.id} className="shrink-0 w-32">
+                        <li key={version.id} className={`shrink-0 ${bare ? 'w-24 lg:w-32' : 'w-32'}`}>
                             <button type="button" aria-pressed={version.id === selected.id} onClick={() => onSelect(version)} className={`w-full ${thumbnailClass(version.id === selected.id)}`}>
                                 <Thumbnail version={version} current={version.id === selected.id} />
                             </button>
@@ -118,6 +127,9 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
 
     /** Calage trouvé tout seul pour ces deux vidéos ; offset null quand rien n'est sûr. */
     const [match, setMatch] = useState<({ pair: string } & Match) | null>(null);
+    /** Paire bloquée par l'iPhone en attendant un toucher. */
+    const [blocked, setBlocked] = useState('');
+    const phone = usePhone();
     const rootRef = useRef<HTMLDivElement>(null);
     const pair = `${leftClip.videoSrc} ${rightClip.videoSrc}`;
     const found = match?.pair === pair ? match : null;
@@ -222,7 +234,10 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         // Vidéo trop lourde ou indisponible : on lit l'original. L'adresse diffère de celle
         // du lecteur de la page, sinon le navigateur fait attendre le deuxième chargement.
         const originals: Match = { offset: null, sources: [`${leftClip.videoSrc}?compare`, `${rightClip.videoSrc}?compare`] };
-        matchClips(leftClip.videoSrc, rightClip.videoSrc, signal, progress => showProgress(rootRef.current, progress))
+        matchClips(leftClip.videoSrc, rightClip.videoSrc, signal, progress => {
+            setBlocked(progress.blocked ? pair : '');
+            showProgress(rootRef.current, progress);
+        })
             .catch(() => originals)
             .then(result => { if (!signal.aborted) setMatch({ pair, ...result }); });
         return () => controller.abort();
@@ -285,7 +300,9 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         select(version);
     };
 
-    const bare = stacked && linked;
+    // Sur téléphone, une fois calées, les deux vidéos tiennent sur l'écran : la barre du bas les pilote.
+    // Sans calage sûr, chacune garde ses commandes pour le faire à la main.
+    const bare = linked && (stacked || (phone && (searching || found?.offset != null)));
     // Une image fixe passe au-dessus : les commandes de la vidéo, dessous, restent entières.
     const leftOnTop = !leftClip.isVideo && rightClip.isVideo;
     const views = [
@@ -303,7 +320,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                     </button>
                 ))}
             </div>
-            <div ref={stageRef} className={stacked ? `grid grid-cols-1 w-full max-w-[min(100%,124vh)] mx-auto mt-auto ${searching ? 'mb-auto' : ''}` : 'grid grid-cols-1 lg:grid-cols-2 gap-6 my-auto'}>
+            <div ref={stageRef} className={stacked ? `grid grid-cols-1 w-full max-w-[min(100%,124vh)] mx-auto mt-auto ${searching ? 'mb-auto' : ''}` : `grid grid-cols-1 lg:grid-cols-2 ${bare ? 'gap-3' : 'gap-6'} my-auto`}>
                 <Side title={left.title} versions={left.versions} selected={leftClip} onSelect={choose(setLeftClip)} playerRef={leftRef} searching={searching} src={leftSrc} startTime={MIDDLE_OF_FIRST_FRAME + Math.max(0, -gap)} stacked={stacked} bare={bare} clip={stacked && leftOnTop ? LEFT_OF_CUT : undefined} />
                 <Side title={right.title} versions={right.versions} selected={rightClip} onSelect={choose(setRightClip)} playerRef={rightRef} searching={searching} src={rightSrc} startTime={MIDDLE_OF_FIRST_FRAME + Math.max(0, gap)} stacked={stacked} bare={bare} clip={stacked && !leftOnTop ? RIGHT_OF_CUT : undefined} />
                 {stacked && !searching && (
@@ -327,7 +344,16 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                     <p role="status" className={found && found.offset === null ? 'px-3 py-1 rounded-full bg-black/70 text-sm text-center text-muted-foreground' : 'sr-only'}>
                         {found && (found.offset === null ? 'No sure match. Line up both sides by hand.' : 'Matching frames found.')}
                     </p>
-                    {!found ? <MatchProgressBar key={pair} /> : <div role="group" aria-label="Both videos" className="flex items-center gap-1 p-1.5 rounded-full bg-surface-muted border border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
+                    {!found && blocked === pair ? (
+                        <div className="w-full max-w-md px-5 py-4 rounded-2xl bg-surface-muted border border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.6)] text-center">
+                            <button type="button" onClick={() => { unlockVideos(); setBlocked(''); }} className="btn-smooth inline-flex items-center gap-2 px-6 py-3 rounded-full bg-foreground text-background text-sm font-semibold hover:bg-white touch-manipulation">
+                                <Play size={16} className="fill-current" aria-hidden="true" />
+                                Start comparing
+                            </button>
+                            <p className="mt-2 text-xs text-muted-foreground">Your phone paused the videos, often because of Low Power Mode.</p>
+                        </div>
+                    ) : null}
+                    {!found ? <div className={blocked === pair ? 'hidden' : 'contents'}><MatchProgressBar key={pair} /></div> : <div role="group" aria-label="Both videos" className="flex items-center gap-1 p-1.5 rounded-full bg-surface-muted border border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
                         <span className="hidden sm:block pl-3 pr-1 text-sm font-semibold text-foreground">Both</span>
                         <HoldButton className={iconButton} onStep={repeated => step(-1, repeated)} aria-label="Previous frame on both" title="Previous frame on both (←)">
                             <ChevronLeft size={22} aria-hidden="true" />

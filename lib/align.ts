@@ -34,13 +34,15 @@ export interface MatchProgress {
     /** Vidéo qui vient d'avancer : 0 à gauche, 1 à droite. */
     side: 0 | 1;
     video?: HTMLVideoElement;
+    /** L'iPhone (mode économie d'énergie) attend un toucher pour lire les vidéos. */
+    blocked?: boolean;
 }
 
 /** Part de chaque étape dans la barre de progression. */
 const LOADING = 30;
 const READING = 60;
 
-interface SideProgress { loaded: number; read: number; total: number }
+interface SideProgress { loaded: number; read: number; total: number; blocked?: boolean }
 type Report = (change: Partial<SideProgress>, video?: HTMLVideoElement) => void;
 
 interface Samples { video: HTMLVideoElement; images: Float32Array[] }
@@ -48,6 +50,32 @@ interface Samples { video: HTMLVideoElement; images: Float32Array[] }
 /** Derniers clips lus : changer de version d'un seul côté ne relit pas l'autre. */
 const recent = new Map<string, Samples>();
 const MAX_RECENT = 3;
+
+/** Lancements refusés, à refaire au prochain toucher de l'utilisateur. */
+const waiting = new Set<() => void>();
+
+/** À appeler directement dans un clic : l'iPhone n'accepte le lancement que pendant le toucher. */
+export function unlockVideos() {
+    const runs = [...waiting];
+    waiting.clear();
+    for (const run of runs) run();
+}
+
+/** Lance la vidéo une fois ; si l'appareil refuse, attend un toucher. */
+async function start(video: HTMLVideoElement, signal: AbortSignal, onBlocked: () => void): Promise<void> {
+    const refused = await Promise.race([
+        video.play().then(() => false, (error: unknown) => error instanceof DOMException && error.name === 'NotAllowedError'),
+        new Promise<false>(resolve => setTimeout(() => resolve(false), 1000)),
+    ]);
+    if (!refused) return;
+    onBlocked();
+    await new Promise<void>((resolve, reject) => {
+        const run = () => { signal.removeEventListener('abort', abort); void video.play().catch(() => undefined).finally(resolve); };
+        const abort = () => { waiting.delete(run); reject(new Error('Annulé')); };
+        waiting.add(run);
+        signal.addEventListener('abort', abort, { once: true });
+    });
+}
 
 const breathe = () => new Promise(resolve => setTimeout(resolve));
 
@@ -95,8 +123,9 @@ async function openVideo(src: string, signal: AbortSignal, report: Report): Prom
     video.load();
     await loaded.catch(error => { close(video); throw error; });
     // Safari sur iPhone ne prépare les images qu'après un premier lancement.
-    await Promise.race([video.play().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 1000))]);
+    await start(video, signal, () => report({ blocked: true })).catch(error => { close(video); throw error; });
     video.pause();
+    report({ blocked: false });
     return video;
 }
 
@@ -306,7 +335,7 @@ export async function matchClips(srcA: string, srcB: string, signal: AbortSignal
 }
 
 async function readBoth(srcA: string, srcB: string, signal: AbortSignal, onProgress: (progress: MatchProgress) => void) {
-    const sides: [SideProgress, SideProgress] = [{ loaded: 0, read: 0, total: 0 }, { loaded: 0, read: 0, total: 0 }];
+    const sides: [SideProgress, SideProgress] = [{ loaded: 0, read: 0, total: 0, blocked: false }, { loaded: 0, read: 0, total: 0, blocked: false }];
     const reportFor = (side: 0 | 1): Report => (change, video) => {
         Object.assign(sides[side], change);
         const [left, right] = sides;
@@ -316,7 +345,7 @@ async function readBoth(srcA: string, srcB: string, signal: AbortSignal, onProgr
         const reading = sides.reduce((sum, item) => sum + (item.total ? item.read / item.total : 0), 0) / 2;
         onProgress({
             percent: ((left.loaded + right.loaded) / 2) * LOADING + reading * READING,
-            read, total, side, ...(video && { video }),
+            read, total, side, ...(video && { video }), blocked: Boolean(left.blocked || right.blocked),
         });
     };
     const [a, b] = await Promise.all([readSamples(srcA, signal, reportFor(0)), readSamples(srcB, signal, reportFor(1))]);

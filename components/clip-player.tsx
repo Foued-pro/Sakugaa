@@ -426,6 +426,9 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
                 muted={muted}
                 loop
                 playsInline
+                disablePictureInPicture
+                disableRemotePlayback
+                controls={false}
                 preload="auto"
                 aria-label={title}
                 onClick={togglePlay}

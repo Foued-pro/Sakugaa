@@ -58,10 +58,13 @@ html {
   transform: scale(0.97);
 }
 
-/* Un aperçu n'a jamais de bouton lecture/pause, même ajouté par iOS. */
-.preview-video::-webkit-media-controls,
-.preview-video::-webkit-media-controls-start-playback-button {
+/* Le site a ses propres commandes : celles qu'iOS ajoute (lecture, ±10 s, AirPlay) sont masquées. */
+video::-webkit-media-controls,
+video::-webkit-media-controls-panel,
+video::-webkit-media-controls-overlay-play-button,
+video::-webkit-media-controls-start-playback-button {
   display: none !important;
+  -webkit-appearance: none;
 }
 
 :focus-visible {
