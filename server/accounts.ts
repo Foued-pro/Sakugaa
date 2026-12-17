@@ -134,7 +134,7 @@ async function listComments(url: URL, env: ReadyEnv, user: SessionUser | null): 
     });
 }
 
-async function writeComment(request: Request, env: ReadyEnv, user: SessionUser): Promise<Response> {
+async function writeComment(request: Request, env: ReadyEnv, user: SessionUser, ctx: Context): Promise<Response> {
     if (!user.name) return fail(403, 'name');
     const body = await readJson(request);
     const clip = parseId(body?.clip);
@@ -159,6 +159,15 @@ async function writeComment(request: Request, env: ReadyEnv, user: SessionUser):
             INSERT INTO notifications (user_id, comment_id)
             SELECT id, ?1 FROM users WHERE banned = 0 AND id <> ?2 AND (id = ?3 OR name IN (SELECT value FROM json_each(?4)))`)
             .bind(row.id, user.id, replied?.author ?? '', JSON.stringify(names)).run();
+    }
+    // Prévient l'administrateur, sauf pour ses propres messages. Sans le texte : rien de piégé n'arrive dans sa boîte.
+    if (!user.admin && env.EMAIL && env.CONTACT_EMAIL) {
+        ctx.waitUntil(env.EMAIL.send({
+            to: env.CONTACT_EMAIL,
+            from: { email: 'contact@sakugaa.com', name: 'Sakugaa' },
+            subject: `[Sakugaa] ${replied ? 'Nouvelle réponse' : 'Nouveau commentaire'} de ${user.name}`,
+            text: `${user.name} a écrit ${replied ? 'une réponse' : 'un commentaire'} sur le clip ${clip}.\n\nLe lire : ${siteOrigin(env)}/clips/${clip}#comment-${row.id}\nModérer : ${siteOrigin(env)}/account`,
+        }).catch(() => console.error('Commentaire : e-mail non envoyé')));
     }
     return json({ comment: { id: row.id, body: text, createdAt: now(), name: user.name, avatar: user.avatar, mine: true } }, 201);
 }
@@ -203,7 +212,7 @@ async function report(request: Request, id: number, env: ReadyEnv, user: Session
 async function comments(request: Request, url: URL, [id, action]: string[], env: ReadyEnv, user: SessionUser | null, ctx: Context): Promise<Response> {
     if (request.method === 'GET' && !id) return listComments(url, env, user);
     if (!user) return fail(401, 'signin');
-    if (request.method === 'POST' && !id) return writeComment(request, env, user);
+    if (request.method === 'POST' && !id) return writeComment(request, env, user, ctx);
     const comment = parseId(id);
     if (!comment) return fail(404, 'missing');
     if (request.method === 'DELETE' && !action) {
