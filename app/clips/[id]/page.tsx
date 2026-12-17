@@ -12,7 +12,7 @@ import { ClipVersions } from '@/components/clip-versions';
 import { DownloadButton } from '@/components/download-button';
 import { prepareFrames } from '@/lib/frames';
 import { artistHref } from '@/lib/featured-artists';
-import { readPlayerStart } from '@/lib/player-link';
+import { playerLink, readPlayerStart } from '@/lib/player-link';
 import { imageUrl } from '@/lib/proxy';
 import { getClip, getClips, prettyTag } from '@/lib/sakuga';
 import type { ClipDetail } from '@/app/type/sakugabooru';
@@ -33,14 +33,18 @@ function describe(clip: ClipDetail) {
     return `Watch this ${clip.title} sakuga cut${by}.${features}`;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
     const clip = await getClip((await params).id);
     if (!clip) return { title: 'Clip not found', robots: { index: false } };
 
     const title = `${clipLabel(clip)} sakuga`;
     const description = describe(clip);
     const url = `/clips/${clip.id}`;
-    const ogImages = clip.poster ? [{ url: clip.poster }] : undefined;
+    // Lien vers un instant précis : l'aperçu montre cet instant, et garde l'adresse complète.
+    const start = readPlayerStart(await searchParams);
+    const moment = start.time ?? start.loop?.from;
+    const image = clip.frame ? `${clip.frame}${moment === undefined ? '' : `?t=${moment.toFixed(3)}`}` : clip.poster;
+    const ogImages = image ? [{ url: image }] : undefined;
     return {
         title,
         description,
@@ -48,7 +52,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
         openGraph: {
             title,
             description,
-            url,
+            url: playerLink(clip.id, start),
             siteName: 'Sakugaa',
             type: clip.isVideo ? 'video.other' : 'website',
             ...(ogImages && { images: ogImages }),
@@ -58,7 +62,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
             card: 'summary_large_image',
             title,
             description,
-            ...(clip.poster && { images: [clip.poster] }),
+            ...(image && { images: [image] }),
         },
     };
 }

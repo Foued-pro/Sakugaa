@@ -7,7 +7,8 @@ const MAX_WAIT_MS = 4_000;
 /** À changer quand les réglages d'extraction changent, pour refaire les images. */
 const VERSION = 3;
 
-export const frameKey = (file: string) => `${SITE}/api/frame/${file.toLowerCase()}?v=${VERSION}`;
+export const frameKey = (file: string, time?: string) =>
+    `${SITE}/api/frame/${file.toLowerCase()}?v=${VERSION}${time ? `&t=${time}` : ''}`;
 
 interface Env { WORKER_SELF_REFERENCE?: { fetch(url: string): Promise<Response> } }
 
