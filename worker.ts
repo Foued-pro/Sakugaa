@@ -1,0 +1,105 @@
+/**
+ * Entrée du Worker. L'offre gratuite de Cloudflare ne prévoit que 10 ms de calcul
+ * par demande, et fabriquer une page avec Next en prend 80 à 300. On répond donc
+ * depuis le cache avant de démarrer Next chaque fois que c'est possible.
+ */
+// @ts-expect-error : fichier créé par « opennextjs-cloudflare build », sans types.
+import next from './.open-next/worker.js';
+import { frameKey, frameTime } from './lib/frame-key';
+
+interface Env {
+    VERSION?: { id: string };
+    WORKER_SELF_REFERENCE?: { fetch(request: Request): Promise<Response> };
+}
+interface Context { waitUntil(task: Promise<unknown>): void }
+
+const FRESH_MS = 600_000;
+/** Une page périmée est encore servie ce temps-là, pendant qu'une neuve se prépare. */
+const KEEP_SECONDS = 86_400;
+const REFRESH_LOCK_SECONDS = 60;
+const FRESH_UNTIL = 'X-Fresh-Until';
+const REFRESH = 'X-Sakugaa-Refresh';
+const PAGE_CACHE_CONTROL = 'private, no-cache, no-store, max-age=0, must-revalidate';
+
+const FRAME = /^\/api\/frame\/([a-f0-9]{32}\.mp4)$/i;
+/** Robots qui cherchent des failles WordPress ou des fichiers secrets. */
+const SCANNER = /\/(wp-|wordpress|xmlrpc|\.env|\.git)|\.php$/i;
+/** Next répond différemment selon ces en-têtes : ils font partie de la clé. */
+const VARY = ['rsc', 'next-router-state-tree', 'next-router-prefetch', 'next-router-segment-prefetch', 'next-url'];
+/** Traces d'une erreur survenue en cours de page : cette réponse ne doit pas être gardée. */
+const BROKEN = /\$RX\(|data-dgst=|:E\{"digest"/;
+
+const pageCache = () => (globalThis as unknown as { caches: { default: Cache } }).caches.default;
+
+async function cachedFrame(url: URL, file: string): Promise<Response | undefined> {
+    const hit = await pageCache().match(frameKey(file, frameTime(url)));
+    if (hit?.headers.get('content-type') === 'image/jpeg') return hit;
+    await hit?.body?.cancel();
+    return undefined;
+}
+
+async function pageKey(request: Request, url: URL, version: string): Promise<string> {
+    const variant = JSON.stringify(VARY.map(name => request.headers.get(name)));
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(variant));
+    const hash = [...new Uint8Array(digest, 0, 12)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    // La version évite de servir une page qui réclame les fichiers d'une ancienne mise en ligne.
+    return `${url.origin}/__page/${version}/${hash}${url.pathname}${url.search}`;
+}
+
+async function storePage(key: string, response: Response) {
+    const body = await response.text();
+    const html = response.headers.get('content-type')?.includes('text/html');
+    if (BROKEN.test(body) || (html && !body.trimEnd().endsWith('</html>'))) return;
+    const headers = new Headers(response.headers);
+    headers.set('Cache-Control', `public, max-age=${KEEP_SECONDS}`);
+    headers.set(FRESH_UNTIL, String(Date.now() + FRESH_MS));
+    // Le cache de Cloudflare ne sait pas gérer Vary : la clé s'en charge.
+    headers.delete('Vary');
+    await pageCache().put(key, new Response(body, { headers }));
+}
+
+/** Dans une demande à part : elle a son propre temps de calcul. */
+async function refreshPage(key: string, request: Request, env: Env) {
+    const lock = `${key}${key.includes('?') ? '&' : '?'}__lock`;
+    if (!env.WORKER_SELF_REFERENCE || await pageCache().match(lock)) return;
+    await pageCache().put(lock, new Response('1', { headers: { 'Cache-Control': `public, max-age=${REFRESH_LOCK_SECONDS}` } }));
+    const headers = new Headers(request.headers);
+    headers.set(REFRESH, '1');
+    const response = await env.WORKER_SELF_REFERENCE.fetch(new Request(request.url, { headers }));
+    // Lue jusqu'au bout, sinon la page s'arrête en cours de route.
+    await response.arrayBuffer();
+}
+
+async function servePage(request: Request, url: URL, version: string, env: Env, ctx: Context): Promise<Response> {
+    const key = await pageKey(request, url, version);
+    const hit = request.headers.has(REFRESH) ? undefined : await pageCache().match(key);
+    if (hit) {
+        if (Date.now() > Number(hit.headers.get(FRESH_UNTIL))) ctx.waitUntil(refreshPage(key, request, env).catch(() => {}));
+        const headers = new Headers(hit.headers);
+        headers.delete(FRESH_UNTIL);
+        headers.set('Cache-Control', PAGE_CACHE_CONTROL);
+        headers.set('Vary', VARY.join(', '));
+        return new Response(hit.body, { headers });
+    }
+    const response: Response = await next.fetch(request, env, ctx);
+    if (response.status === 200 && !response.headers.has('set-cookie')) {
+        ctx.waitUntil(storePage(key, response.clone()).catch(() => {}));
+    }
+    return response;
+}
+
+const worker = {
+    async fetch(request: Request, env: Env, ctx: Context): Promise<Response> {
+        const url = new URL(request.url);
+        if (SCANNER.test(url.pathname)) return new Response('Not found', { status: 404 });
+        if (request.method !== 'GET') return next.fetch(request, env, ctx);
+
+        const file = url.pathname.match(FRAME)?.[1];
+        if (file) return (await cachedFrame(url, file)) ?? next.fetch(request, env, ctx);
+
+        const isPage = !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/_next/') && !url.pathname.startsWith('/cdn-cgi/');
+        return isPage && env.VERSION?.id ? servePage(request, url, env.VERSION.id, env, ctx) : next.fetch(request, env, ctx);
+    },
+};
+
+export default worker;

@@ -24,6 +24,8 @@ const securityHeaders = [
 
 const nextConfig = {
     poweredByHeader: false,
+    // Titre et aperçu toujours dans le <head> : la même page gardée sert aux visiteurs et aux robots.
+    htmlLimitedBots: /.*/,
     async headers() {
         return [
             {

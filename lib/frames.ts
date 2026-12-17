@@ -1,14 +1,12 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { edgeCache, runInBackground } from '@/lib/edge-cache';
+import { frameKey } from '@/lib/frame-key';
 
 const SITE = 'https://sakugaa.com';
 /** Les images visibles à l'ouverture : la page les attend, mais pas plus longtemps que ça. */
 const MAX_WAIT_MS = 4_000;
-/** À changer quand les réglages d'extraction changent, pour refaire les images. */
-const VERSION = 3;
-
-export const frameKey = (file: string, time?: string) =>
-    `${SITE}/api/frame/${file.toLowerCase()}?v=${VERSION}${time ? `&t=${time}` : ''}`;
+/** Cloudflare refuse les extractions au-delà d'un certain nombre à la fois. */
+const AT_ONCE = 3;
 
 interface Env { WORKER_SELF_REFERENCE?: { fetch(url: string): Promise<Response> } }
 
@@ -36,7 +34,12 @@ export async function prepareFrames(frames: string[], visible = 9): Promise<void
     if (!self || !cache || process.env.NODE_ENV === 'development') return;
 
     const all = [...new Set(frames.filter(Boolean))];
-    const run = (list: string[]) => Promise.all(list.map(frame => prepare(frame, self, cache).catch(() => {})));
+    const run = async (list: string[]) => {
+        const queue = [...list];
+        await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+            for (let frame = queue.shift(); frame; frame = queue.shift()) await prepare(frame, self, cache).catch(() => {});
+        }));
+    };
     // Les images visibles d'abord : les autres ne leur prennent pas de temps.
     const first = run(all.slice(0, visible));
     runInBackground(first.then(() => run(all.slice(visible))));

@@ -1,6 +1,6 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { edgeCache, fetchWithTimeout } from '@/lib/edge-cache';
-import { frameKey } from '@/lib/frames';
+import { frameKey, frameTime } from '@/lib/frame-key';
 import { findTrailingIndex, joinHeadAndIndex } from '@/lib/mp4';
 import { findWindow } from '@/lib/mp4-window';
 import { rateLimitKey } from '@/lib/rate-limit';
@@ -16,7 +16,8 @@ const HEAD_BYTES = 1_000_000;
 const MAX_INDEX_BYTES = 2_000_000;
 /** Au-delà, l'image complète précédente est trop loin : on garde le début du clip. */
 const MAX_WINDOW_BYTES = 8_000_000;
-const TIME = /^\d{1,5}(\.\d{1,3})?$/;
+const OVERLOADED = /too many requests/i;
+const RETRY_DELAYS_MS = [700, 1_800];
 /** En dessous de ce poids, l'image est noire, blanche ou presque unie. */
 const BLANK_BYTES = 22_000;
 const MONTH = 2_592_000;
@@ -33,7 +34,22 @@ interface Media {
     };
 }
 
+const isOverloaded = (error: unknown) => error instanceof Error && OVERLOADED.test(error.message);
+
+/** Réessaie un peu plus tard quand Cloudflare a trop d'extractions en cours. */
 async function extractAt(media: Media, video: Uint8Array<ArrayBuffer>, time: string): Promise<ArrayBuffer | null> {
+    for (const delay of RETRY_DELAYS_MS) {
+        try {
+            return await extractOnce(media, video, time);
+        } catch (error) {
+            if (!isOverloaded(error)) throw error;
+            await new Promise(resolve => setTimeout(resolve, delay * (1 + Math.random() / 2)));
+        }
+    }
+    return extractOnce(media, video, time);
+}
+
+async function extractOnce(media: Media, video: Uint8Array<ArrayBuffer>, time: string): Promise<ArrayBuffer | null> {
     const body = new Response(video).body;
     if (!body) return null;
     const image = await media.input(body)
@@ -90,8 +106,7 @@ async function frameAt(media: Media, url: string, time: number): Promise<ArrayBu
 export async function GET(request: Request, { params }: { params: Promise<{ file: string }> }) {
     const { file } = await params;
     if (!VIDEO.test(file)) return new Response('Not found', { status: 404 });
-    const asked = new URL(request.url).searchParams.get('t');
-    const time = asked && TIME.test(asked) ? Number(asked).toFixed(3) : undefined;
+    const time = frameTime(new URL(request.url));
     const start = `/api/frame/${file}`;
 
     // L'extraction ne marche pas avec « next dev » : on prend les images du site en ligne.
@@ -118,10 +133,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
     if (!media) return new Response('Not available', { status: 404 });
 
     const url = `https://www.sakugabooru.com/data/${file}`;
+    let overloaded = false;
     const image = await (time ? frameAt(media, url, Number(time)) : firstFrame(media, url)).catch((error: unknown) => {
+        overloaded = isOverloaded(error);
         console.warn('Image non extraite', file, error instanceof Error ? error.message : error);
         return null;
     });
+    // Passager : rien n'est mémorisé, la prochaine visite réessaiera.
+    if (overloaded) return missing({ 'Cache-Control': 'no-store' });
     const response = image
         ? new Response(image, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': `public, max-age=${MONTH}, immutable` } })
         // Échec mémorisé une heure, pour ne pas relire la vidéo à chaque visite.

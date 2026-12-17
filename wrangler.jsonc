@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "sakugaa",
-  "main": ".open-next/worker.js",
+  "main": "worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   // sakugaa.com est servi par ce Worker ; www y est redirigé par Cloudflare.
@@ -27,5 +27,7 @@
     { "name": "DOWNLOAD_LIMIT", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } },
     { "name": "FRAME_LIMIT", "namespace_id": "1003", "simple": { "limit": 30, "period": 60 } }
   ],
+  // Identifiant de la mise en ligne, pour ne jamais servir une page d'une ancienne version.
+  "version_metadata": { "binding": "VERSION" },
   "observability": { "enabled": true }
 }
