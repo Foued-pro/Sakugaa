@@ -122,12 +122,9 @@ export function Navbar() {
                 }`}
             >
                 <div className={`${CONTAINER} pt-4 pb-3 grid grid-cols-2 md:grid-cols-[1fr_auto_1fr] items-center`}>
-                    <Link href="/" onClick={close} className="group justify-self-start flex items-center gap-2 transition-transform duration-200 active:scale-95">
+                    <Link href="/" onClick={close} className="justify-self-start flex items-center transition-transform duration-200 active:scale-95">
                         <span className="text-xl font-bold tracking-[-0.04em] text-foreground">
                             sakugaa
-                        </span>
-                        <span className="md:hidden lg:inline px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-[10px] font-medium tracking-widest text-foreground/70 group-hover:text-foreground group-hover:border-white/25 transition-colors">
-                            作画
                         </span>
                     </Link>
 
