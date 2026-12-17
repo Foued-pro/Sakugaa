@@ -3,7 +3,8 @@
 import { ChevronLeft, ChevronRight, Maximize, Minimize, Pause, Play, Repeat, Share2, Check, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { HoldButton } from "@/components/hold-button";
-import { playerLink, type PlayerStart } from "@/lib/player-link";
+import { useShareLink } from "@/components/share-button";
+import { pagePlayer, type PlayerStart } from "@/lib/player-link";
 import { DEFAULT_FRAME_DURATION, refineFrameDuration } from "@/lib/frame-rate";
 
 const SPEEDS = [1, 0.5, 0.25, 0.1];
@@ -36,6 +37,8 @@ interface ClipPlayerProps {
     height: number;
     title: string;
     start?: PlayerStart;
+    /** Lecteur principal de la page : son bouton de partage est à côté de Download. */
+    primary?: boolean;
 }
 
 type Region = { from: number; to: number };
@@ -75,7 +78,7 @@ export function SpeedPicker({ speed, onChange, className = '' }: { speed: number
  * temps précise. La cadence est mesurée pendant la lecture, car le fichier vient
  * d'un autre site et ne peut pas être analysé ici.
  */
-export function ClipPlayer({ ref, clipId, src, poster, width, height, title, start }: ClipPlayerProps) {
+export function ClipPlayer({ ref, clipId, src, poster, width, height, title, start, primary = false }: ClipPlayerProps) {
     const boxRef = useRef<HTMLDivElement>(null);
     const videoRef = useRef<HTMLVideoElement>(null);
     const sliderRef = useRef<HTMLInputElement>(null);
@@ -98,7 +101,7 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
     const [failed, setFailed] = useState(false);
     const [playing, setPlaying] = useState(startTime === undefined);
     const [looping, setLooping] = useState(Boolean(start?.loop));
-    const [copied, setCopied] = useState(false);
+    const { copied, share } = useShareLink(clipId, title);
     const [muted, setMuted] = useState(true);
     const [speed, setSpeed] = useState(1);
     const [fullscreen, setFullscreen] = useState(false);
@@ -306,30 +309,18 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
         seek(value);
     };
 
-    const share = async () => {
-        const paused = videoRef.current?.paused;
-        const url = new URL(playerLink(clipId, {
-            ...((paused || !loop.current) && { time: currentTime() }),
-            ...(loop.current && { loop: loop.current }),
-            ...(Math.abs(duration.current - DEFAULT_FRAME_DURATION) > 0.0001 && { fps: 1 / duration.current }),
-        }), window.location.origin).href;
-        if (window.matchMedia('(pointer: coarse)').matches && navigator.share) {
-            await navigator.share({ title, url }).catch(() => undefined);
-            return;
-        }
-        try {
-            await navigator.clipboard.writeText(url);
-            setCopied(true);
-        } catch {
-            window.prompt('Copy this link', url);
-        }
-    };
+    /** Ce qui est à l'écran, pour le lien de partage. */
+    const readMoment = useCallback((): PlayerStart => ({
+        ...((videoRef.current?.paused || !loop.current) && { time: currentTime() }),
+        ...(loop.current && { loop: loop.current }),
+        ...(Math.abs(duration.current - DEFAULT_FRAME_DURATION) > 0.0001 && { fps: 1 / duration.current }),
+    }), [currentTime]);
 
     useEffect(() => {
-        if (!copied) return;
-        const timer = setTimeout(() => setCopied(false), 1800);
-        return () => clearTimeout(timer);
-    }, [copied]);
+        if (!primary) return;
+        pagePlayer.read = readMoment;
+        return () => { if (pagePlayer.read === readMoment) pagePlayer.read = null; };
+    }, [primary, readMoment]);
 
     useEffect(() => {
         const box = boxRef.current;
@@ -453,12 +444,12 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
                         >
                             <Repeat size={18} aria-hidden="true" />
                         </button>
-                        <button type="button" className={`${iconButton} relative`} onClick={share} aria-label="Share this frame" title={looping ? 'Share this loop' : 'Share this frame'}>
+                        {!primary && <button type="button" className={`${iconButton} relative`} onClick={() => void share(readMoment())} aria-label="Share this frame" title={looping ? 'Share this loop' : 'Share this frame'}>
                             {copied ? <Check size={18} aria-hidden="true" /> : <Share2 size={18} aria-hidden="true" />}
                             <span role="status" className={copied ? 'absolute bottom-full right-0 mb-2 px-3 py-1.5 rounded-full bg-foreground text-background text-xs font-semibold whitespace-nowrap' : 'sr-only'}>
                                 {copied && 'Link copied'}
                             </span>
-                        </button>
+                        </button>}
                     </div>
 
                     <button type="button" className={`${iconButton} ml-auto @2xl:ml-0`} onClick={() => setMuted(!muted)} aria-label={muted ? 'Turn sound on' : 'Mute'}>

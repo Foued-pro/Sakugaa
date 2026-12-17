@@ -2,7 +2,7 @@
 
 import { Columns2, X } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ClipCompare } from "@/components/clip-compare";
 import { Thumbnail, thumbnailClass } from "@/components/clip-thumbnail";
 import { LinkPending } from "@/components/link-pending";
@@ -34,6 +34,18 @@ function Group({ title, versions, currentId, className = '' }: { title: string; 
     );
 }
 
+const OPEN_COMPARE = 'sakugaa:compare';
+
+/** À côté de Download ; la fenêtre elle-même appartient à ClipVersions. */
+export function CompareButton() {
+    return (
+        <button type="button" onClick={() => window.dispatchEvent(new Event(OPEN_COMPARE))} className="btn-smooth flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold bg-foreground text-background hover:bg-white">
+            <Columns2 size={18} aria-hidden="true" />
+            Compare
+        </button>
+    );
+}
+
 /**
  * Les versions d'un même plan : l'animation terminée et les dessins qui ont servi
  * à la faire, avec une vue côte à côte pour les étudier ensemble.
@@ -41,6 +53,16 @@ function Group({ title, versions, currentId, className = '' }: { title: string; 
 export function ClipVersions({ versions, currentId }: { versions: ClipVersion[]; currentId: number }) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const [comparing, setComparing] = useState(false);
+
+    useEffect(() => {
+        const open = () => {
+            document.querySelectorAll('video').forEach(video => video.pause());
+            setComparing(true);
+            dialogRef.current?.showModal();
+        };
+        window.addEventListener(OPEN_COMPARE, open);
+        return () => window.removeEventListener(OPEN_COMPARE, open);
+    }, []);
 
     const current = versions.find(version => version.id === currentId);
     if (!current) return null;
@@ -52,22 +74,11 @@ export function ClipVersions({ versions, currentId }: { versions: ClipVersion[];
     const right = mixed ? drawings : versions.filter(version => version.id !== currentId);
     const pick = (side: ClipVersion[]) => side.find(version => version.id === currentId) ?? side[0] ?? current;
 
-    const open = () => {
-        document.querySelectorAll('video').forEach(video => video.pause());
-        setComparing(true);
-        dialogRef.current?.showModal();
-    };
     return (
         <section aria-labelledby="versions-title">
-            <div className="flex items-center justify-between gap-4 mb-4">
-                <h2 id="versions-title" className="text-lg font-bold text-foreground">
-                    {mixed ? 'From drawings to screen' : 'Other versions'}
-                </h2>
-                <button type="button" onClick={open} className={`${pill} px-4`}>
-                    <Columns2 size={16} aria-hidden="true" />
-                    Compare
-                </button>
-            </div>
+            <h2 id="versions-title" className="mb-4 text-lg font-bold text-foreground">
+                {mixed ? 'From drawings to screen' : 'Other versions'}
+            </h2>
 
             {mixed ? (
                 <div className="flex flex-col sm:flex-row gap-5 sm:gap-6">

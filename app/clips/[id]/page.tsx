@@ -8,7 +8,8 @@ import { clipLabel, ClipGrid } from '@/components/clip-card';
 import { ClipImageViewer } from '@/components/clip-image-viewer';
 import { ClipPlayer } from '@/components/clip-player';
 import { ClipTags } from '@/components/clip-tags';
-import { ClipVersions } from '@/components/clip-versions';
+import { ClipVersions, CompareButton } from '@/components/clip-versions';
+import { ShareButton } from '@/components/share-button';
 import { DownloadButton } from '@/components/download-button';
 import { prepareFrames } from '@/lib/frames';
 import { artistHref } from '@/lib/featured-artists';
@@ -56,7 +57,8 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
             siteName: 'Sakugaa',
             type: clip.isVideo ? 'video.other' : 'website',
             ...(ogImages && { images: ogImages }),
-            ...(clip.ext === 'mp4' && { videos: [{ url: clip.videoSrc, type: 'video/mp4', width: clip.width, height: clip.height }] }),
+            // Discord montre la première image de la vidéo s'il en reçoit une : pas celle qu'on partage.
+            ...(clip.ext === 'mp4' && moment === undefined && { videos: [{ url: clip.videoSrc, type: 'video/mp4', width: clip.width, height: clip.height }] }),
         },
         twitter: {
             card: 'summary_large_image',
@@ -114,7 +116,7 @@ export default async function ClipPage({ params, searchParams }: PageProps) {
                     <div className="lg:col-span-2 space-y-8 min-w-0">
                         <div className="rounded-2xl overflow-hidden bg-black border border-border">
                                 {clip.isVideo ? (
-                                    <ClipPlayer key={clip.id} clipId={clip.id} start={start} src={clip.videoSrc} poster={clip.frame || clip.poster} width={clip.width} height={clip.height} title={clipLabel(clip)} />
+                                    <ClipPlayer primary key={clip.id} clipId={clip.id} start={start} src={clip.videoSrc} poster={clip.frame || clip.poster} width={clip.width} height={clip.height} title={clipLabel(clip)} />
                                 ) : (
                                     <ClipImageViewer src={clip.imageSrc} fullSrc={imageUrl(clip.fileUrl) || clip.imageSrc} alt={clipLabel(clip)} width={clip.width} height={clip.height} />
                                 )}
@@ -138,7 +140,11 @@ export default async function ClipPage({ params, searchParams }: PageProps) {
                                     <span>{(clip.fileSize / 1e6).toFixed(1)} MB</span>
                                 </div>
                             </div>
-                            <DownloadButton fileUrl={clip.fileUrl} clipId={clip.id} fileSize={clip.fileSize} ext={clip.ext} />
+                            <div className="flex flex-wrap gap-2">
+                                {clip.versions.length > 0 && <CompareButton />}
+                                <ShareButton clipId={clip.id} title={clipLabel(clip)} isVideo={clip.isVideo} />
+                                <DownloadButton fileUrl={clip.fileUrl} clipId={clip.id} fileSize={clip.fileSize} ext={clip.ext} />
+                            </div>
                         </div>
 
                         {clip.versions.length > 0 && <ClipVersions versions={clip.versions} currentId={clip.id} />}

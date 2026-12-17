@@ -6,6 +6,9 @@ export interface PlayerStart {
     fps?: number;
 }
 
+/** Lecteur principal de la page : le bouton de partage lui demande l'image affichée. */
+export const pagePlayer: { read: (() => PlayerStart) | null } = { read: null };
+
 type Query = Record<string, string | string[] | undefined>;
 
 const TIME = /^\d{1,5}(\.\d{1,3})?$/;

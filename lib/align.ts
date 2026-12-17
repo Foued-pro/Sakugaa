@@ -1,0 +1,281 @@
+/**
+ * Trouve l'écart de temps entre une animation et ses dessins. On compare les contours
+ * des images, car ni les couleurs ni les ombres ne se ressemblent, puis on cherche le
+ * décalage pour lequel toute la suite d'images correspond. Tout se passe dans le navigateur.
+ */
+const FRAME = 1001 / 24000;
+/** Une image sur deux suffit pour la recherche ; le réglage final se fait à l'image près. */
+const STEP = 2 * FRAME;
+const MAX_SAMPLES = 1800;
+const MAX_BYTES = 60_000_000;
+const SEEK_TIMEOUT_MS = 4000;
+
+const W = 96;
+const H = 54;
+const SIZE = W * H;
+const CELL = 4;
+const COLS = Math.ceil((W - 1) / CELL);
+const ROWS = Math.ceil((H - 1) / CELL);
+const ANGLES = 4;
+const LENGTH = ANGLES * ROWS * COLS;
+
+/** Les dessins sont parfois filmés avec la marge de la feuille : on essaie de la couper. */
+const ZOOMS = [1, 0.92, 0.85, 0.78, 0.7];
+const MIN_OVERLAP = 8;
+/** Seuils mesurés sur de vrais clips : au-dessous, deux clips sans rapport peuvent se ressembler. */
+const MIN_SCORE = 6;
+const MIN_LEAD = 2.5;
+
+interface Samples { video: HTMLVideoElement; images: Float32Array[] }
+
+/** Derniers clips lus : changer de version d'un seul côté ne relit pas l'autre. */
+const recent = new Map<string, Samples>();
+const MAX_RECENT = 3;
+
+const breathe = () => new Promise(resolve => setTimeout(resolve));
+
+function once(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', signal: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+        const finish = (error?: Error) => {
+            clearTimeout(timer);
+            video.removeEventListener(event, done);
+            video.removeEventListener('error', failed);
+            signal.removeEventListener('abort', failed);
+            if (error) reject(error); else resolve();
+        };
+        const done = () => finish();
+        const failed = () => finish(new Error('Vidéo illisible'));
+        const timer = setTimeout(failed, SEEK_TIMEOUT_MS);
+        video.addEventListener(event, done);
+        video.addEventListener('error', failed);
+        signal.addEventListener('abort', failed);
+    });
+}
+
+/** Passe par notre serveur : le navigateur interdit de lire les images d'un autre site. */
+async function openVideo(src: string, signal: AbortSignal): Promise<HTMLVideoElement> {
+    const response = await fetch(`/api/download?${new URLSearchParams({ url: src })}`, { signal });
+    if (!response.ok || Number(response.headers.get('content-length')) > MAX_BYTES) {
+        await response.body?.cancel();
+        throw new Error('Vidéo indisponible');
+    }
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    const loaded = once(video, 'loadeddata', signal);
+    video.src = URL.createObjectURL(new Blob([await response.arrayBuffer()], { type: 'video/mp4' }));
+    await loaded.catch(error => { close(video); throw error; });
+    return video;
+}
+
+function close(video: HTMLVideoElement) {
+    URL.revokeObjectURL(video.src);
+    video.removeAttribute('src');
+    video.load();
+}
+
+function createReader(video: HTMLVideoElement, signal: AbortSignal) {
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error('Canvas indisponible');
+    context.imageSmoothingQuality = 'high';
+    const ratio = video.videoWidth / video.videoHeight;
+    const width = Math.min(W, H * ratio);
+    const height = width / ratio;
+
+    return async (time: number): Promise<Float32Array> => {
+        signal.throwIfAborted();
+        const seeked = once(video, 'seeked', signal);
+        video.currentTime = time;
+        await seeked;
+        context.fillRect(0, 0, W, H);
+        context.drawImage(video, (W - width) / 2, (H - height) / 2, width, height);
+        const { data } = context.getImageData(0, 0, W, H);
+        const gray = new Float32Array(SIZE);
+        for (let i = 0; i < SIZE; i++) gray[i] = (data[4 * i]! * 0.3 + data[4 * i + 1]! * 0.59 + data[4 * i + 2]! * 0.11) / 255;
+        return gray;
+    };
+}
+
+async function readSamples(src: string, signal: AbortSignal): Promise<Samples> {
+    const known = recent.get(src);
+    if (known) return known;
+    const video = await openVideo(src, signal);
+    try {
+        const read = createReader(video, signal);
+        const images: Float32Array[] = [];
+        for (let time = FRAME / 2; time < video.duration && images.length < MAX_SAMPLES; time += STEP) images.push(await read(time));
+        const samples = { video, images };
+        recent.set(src, samples);
+        for (const [key, old] of recent) {
+            if (recent.size <= MAX_RECENT) break;
+            recent.delete(key);
+            close(old.video);
+        }
+        return samples;
+    } catch (error) {
+        close(video);
+        throw error;
+    }
+}
+
+/** Moyenne autour de chaque point, sur un carré de 2 × radius + 1. */
+function blur(source: Float32Array, radius: number): Float32Array {
+    const span = 2 * radius + 1;
+    const pass = (input: Float32Array, lines: number, count: number, line: number, next: number) => {
+        const output = new Float32Array(SIZE);
+        for (let l = 0; l < lines; l++) {
+            const start = l * line;
+            const at = (i: number) => input[start + Math.min(count - 1, Math.max(0, i)) * next]!;
+            let sum = 0;
+            for (let i = -radius; i <= radius; i++) sum += at(i);
+            for (let i = 0; i < count; i++) {
+                output[start + i * next] = sum / span;
+                sum += at(i + radius + 1) - at(i - radius);
+            }
+        }
+        return output;
+    };
+    return pass(pass(source, W, H, 1, W), H, W, W, 1);
+}
+
+function zoomIn(image: Float32Array, zoom: number): Float32Array {
+    if (zoom === 1) return image;
+    const output = new Float32Array(SIZE);
+    for (let y = 0; y < H; y++) {
+        const fromY = Math.floor((H * (1 - zoom)) / 2 + (y + 0.5) * zoom);
+        for (let x = 0; x < W; x++) output[y * W + x] = image[fromY * W + Math.floor((W * (1 - zoom)) / 2 + (x + 0.5) * zoom)]!;
+    }
+    return output;
+}
+
+/** Contours de l'image, rangés par zone et par direction. */
+function describe(image: Float32Array): Float32Array {
+    const strength = new Float32Array(SIZE);
+    const angle = new Float32Array(SIZE);
+    for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+            const i = y * W + x;
+            const dx = x > 0 && x < W - 1 ? image[i + 1]! - image[i - 1]! : 0;
+            const dy = y > 0 && y < H - 1 ? image[i + W]! - image[i - W]! : 0;
+            strength[i] = Math.hypot(dx, dy);
+            angle[i] = (((Math.atan2(dy, dx) + Math.PI) % Math.PI) / Math.PI) * ANGLES;
+        }
+    }
+    const around = blur(strength, 6);
+    const result = new Float32Array(LENGTH);
+    let index = 0;
+    let mean = 0;
+    for (let direction = 0; direction < ANGLES; direction++) {
+        const channel = new Float32Array(SIZE);
+        for (let i = 0; i < SIZE; i++) {
+            const gap = Math.abs(angle[i]! - direction);
+            channel[i] = (strength[i]! / (around[i]! + 0.03)) * Math.max(0, 1 - Math.min(gap, ANGLES - gap));
+        }
+        const soft = blur(channel, 2);
+        for (let y = 1; y < H; y += CELL) {
+            for (let x = 1; x < W; x += CELL) {
+                // Les arrondis du calcul glissant peuvent passer juste sous zéro.
+                const value = Math.sqrt(Math.max(0, soft[y * W + x]!));
+                result[index++] = value;
+                mean += value / LENGTH;
+            }
+        }
+    }
+    let norm = 0;
+    for (let i = 0; i < LENGTH; i++) {
+        result[i] = result[i]! - mean;
+        norm += result[i]! ** 2;
+    }
+    norm = Math.sqrt(norm) + 1e-6;
+    for (let i = 0; i < LENGTH; i++) result[i] = result[i]! / norm;
+    return result;
+}
+
+function similarity(a: Float32Array, b: Float32Array): number {
+    let sum = 0;
+    for (let i = 0; i < LENGTH; i++) sum += a[i]! * b[i]!;
+    return sum;
+}
+
+async function describeAll(images: Float32Array[], zoom: number, signal: AbortSignal): Promise<Float32Array[]> {
+    const result: Float32Array[] = [];
+    for (const image of images) {
+        if (result.length % 24 === 0) { await breathe(); signal.throwIfAborted(); }
+        result.push(describe(zoomIn(image, zoom)));
+    }
+    return result;
+}
+
+/** Meilleur décalage de « b » par rapport à « a », en nombre d'échantillons. */
+async function search(a: Float32Array[], b: Float32Array[], signal: AbortSignal) {
+    const [n, m] = [a.length, b.length];
+    const scores = new Float32Array(n * m);
+    const rows = new Float64Array(n);
+    const columns = new Float64Array(m);
+    let mean = 0;
+    for (let i = 0; i < n; i++) {
+        if (i % 8 === 0) { await breathe(); signal.throwIfAborted(); }
+        for (let j = 0; j < m; j++) {
+            const value = similarity(a[i]!, b[j]!);
+            scores[i * m + j] = value;
+            rows[i] = rows[i]! + value / m;
+            columns[j] = columns[j]! + value / n;
+            mean += value / (n * m);
+        }
+    }
+    // Certaines images ressemblent un peu à tout : on ne garde que ce qui dépasse l'habitude.
+    let variance = 0;
+    for (let i = 0; i < n; i++) {
+        for (let j = 0; j < m; j++) {
+            const value = scores[i * m + j]! - rows[i]! - columns[j]! + mean;
+            scores[i * m + j] = value;
+            variance += value ** 2 / (n * m);
+        }
+    }
+    const overlap = Math.min(MIN_OVERLAP, n, m);
+    const totals: { shift: number; score: number }[] = [];
+    for (let shift = overlap - n; shift <= m - overlap; shift++) {
+        const first = Math.max(0, -shift);
+        const last = Math.min(n, m - shift);
+        let sum = 0;
+        for (let i = first; i < last; i++) sum += scores[i * m + i + shift]!;
+        totals.push({ shift, score: sum / Math.sqrt((last - first) * variance) });
+    }
+    const best = totals.reduce((top, item) => (item.score > top.score ? item : top));
+    const second = Math.max(0.1, ...totals.filter(item => Math.abs(item.shift - best.shift) > 6).map(item => item.score));
+    return { ...best, sure: best.score >= MIN_SCORE && best.score / second >= MIN_LEAD };
+}
+
+/** Avance de « b » sur « a » en secondes, ou null si aucun calage n'est sûr. */
+export async function findOffset(srcA: string, srcB: string, signal: AbortSignal): Promise<number | null> {
+    const a = await readSamples(srcA, signal);
+    const b = await readSamples(srcB, signal);
+    if (Math.min(a.images.length, b.images.length) < MIN_OVERLAP) return null;
+
+    const featuresA = await describeAll(a.images, 1, signal);
+    for (const zoom of ZOOMS) {
+        const featuresB = await describeAll(b.images, zoom, signal);
+        const { shift, sure } = await search(featuresA, featuresB, signal);
+        if (!sure) continue;
+
+        // On a comparé une image sur deux : l'image juste avant ou juste après est peut-être meilleure.
+        const first = Math.max(0, -shift);
+        const last = Math.min(featuresA.length, featuresB.length - shift) - 1;
+        const picks = Math.min(24, last - first + 1);
+        const read = createReader(b.video, signal);
+        const totals = [0, 0, 0];
+        for (let k = 0; k < picks; k++) {
+            const i = first + Math.round(((last - first) * k) / Math.max(1, picks - 1));
+            const time = FRAME / 2 + (i + shift) * STEP;
+            if (time - FRAME < 0 || time + FRAME >= b.video.duration) continue;
+            const around = [await read(time - FRAME), b.images[i + shift]!, await read(time + FRAME)];
+            around.forEach((image, position) => { totals[position]! += similarity(featuresA[i]!, describe(zoomIn(image, zoom))); });
+        }
+        return shift * STEP + (totals.indexOf(Math.max(...totals)) - 1) * (totals.some(Boolean) ? FRAME : 0);
+    }
+    return null;
+}
