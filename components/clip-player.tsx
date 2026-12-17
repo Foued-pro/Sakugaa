@@ -163,11 +163,29 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
 
     const toggleFullscreen = useCallback(() => {
         const box = boxRef.current;
-        const video = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
         if (document.fullscreenElement) void document.exitFullscreen();
-        else if (box?.requestFullscreen) box.requestFullscreen().catch(() => undefined);
-        else video?.webkitEnterFullscreen?.(); // iPhone : seule la vidéo peut passer en plein écran
-    }, []);
+        else if (box?.requestFullscreen && !fullscreen) box.requestFullscreen().catch(() => setFullscreen(true));
+        // iPhone : seul le lecteur de Safari a droit au plein écran, sans image par image.
+        // On étend donc le nôtre à toute la page.
+        else setFullscreen(!fullscreen);
+    }, [fullscreen]);
+
+    useEffect(() => {
+        const box = boxRef.current;
+        if (!box || !fullscreen || document.fullscreenElement) return;
+        const root = document.documentElement;
+        const overflow = root.style.overflow;
+        root.style.overflow = 'hidden';
+        // « popover » place le lecteur au-dessus de tout, même depuis la fenêtre Compare.
+        if (box.showPopover) {
+            box.setAttribute('popover', 'manual');
+            box.showPopover();
+        }
+        return () => {
+            root.style.overflow = overflow;
+            box.removeAttribute('popover');
+        };
+    }, [fullscreen]);
 
     useEffect(() => {
         const video = videoRef.current;
@@ -362,7 +380,7 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
     }
 
     return (
-        <div ref={boxRef} onPointerDown={event => { keyboardOwner = event.currentTarget; }} className={`@container flex flex-col bg-black ${fullscreen ? 'h-full' : ''}`}>
+        <div ref={boxRef} onPointerDown={event => { keyboardOwner = event.currentTarget; }} className={`@container flex flex-col bg-black ${fullscreen ? 'fixed inset-0 z-[100] m-0 p-0 border-0 w-full h-dvh max-w-none max-h-none overflow-hidden text-foreground touch-pinch-zoom' : ''}`}>
             <video
                 ref={videoRef}
                 src={src}
