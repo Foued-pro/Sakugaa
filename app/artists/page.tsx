@@ -4,12 +4,13 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 import artistClips from '@/data/artist-clips.json';
 import allArtists from '@/public/artists.json';
 import { ArtistSearch } from '@/components/artist-search';
+import { CARD_GRID, cardLayout } from '@/components/card-grid';
 import { MediaCard } from '@/components/media-card';
 import { artistHref } from '@/lib/featured-artists';
 import { frameUrl, imageUrl, videoUrl } from '@/lib/proxy';
 import { prettyTag } from '@/lib/pretty-tag';
 
-const PER_PAGE = 24;
+const PER_PAGE = 18;
 // Liste triée par nombre de clips, rafraîchie à chaque déploiement.
 const ARTISTS = allArtists as [name: string, count: number][];
 
@@ -34,7 +35,7 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
     const page = await parsePage(searchParams);
     return {
         title: page > 1 ? `Animators — Page ${page}` : 'Anime animators and their best sakuga',
-        description: 'Browse anime animators by number of archived sakuga clips, and watch their best animation cuts.',
+        description: 'Browse anime animators by number of sakuga clips, and watch their best animation cuts.',
         alternates: { canonical: pageHref(page) },
     };
 }
@@ -48,7 +49,7 @@ export default async function ArtistsPage({ searchParams }: PageProps) {
     return (
         <main className="min-h-screen bg-background text-foreground">
             <div className="max-w-[1480px] mx-auto px-5 md:px-10 pt-32 pb-20">
-                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
+                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12">
                     <div>
                         <h1 className="text-4xl md:text-6xl font-bold tracking-tight leading-[1.02] text-foreground">Animators</h1>
                         <p className="text-base md:text-lg text-muted-foreground mt-4 max-w-xl">The people behind the cuts, each with their top-rated clip.</p>
@@ -59,7 +60,7 @@ export default async function ArtistsPage({ searchParams }: PageProps) {
                 {artists.length === 0 ? (
                     <p className="text-muted-foreground">No animators on this page. <Link href="/artists" className="underline text-foreground">Back to the first page</Link></p>
                 ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 md:gap-6">
+                    <div className={CARD_GRID}>
                         {artists.map(([name, count], i) => (
                             <MediaCard
                                 key={name}
@@ -68,15 +69,15 @@ export default async function ArtistsPage({ searchParams }: PageProps) {
                                 alt={`Best clip by ${prettyTag(name)}`}
                                 title={prettyTag(name)}
                                 subtitle={`${count.toLocaleString('en-US')} clips`}
-                                priority={i < 4}
-                                index={i}
+                                priority={i < 3}
+                                {...cardLayout(i)}
                             />
                         ))}
                     </div>
                 )}
 
                 {(page > 1 || hasNext) && (
-                    <nav aria-label="Pagination" className="mt-10 flex items-center justify-center gap-2">
+                    <nav aria-label="Pagination" className="mt-14 flex items-center justify-center gap-2">
                         {page > 1 && (
                             <Link href={pageHref(page - 1)} prefetch={false} className={pageBtn}>
                                 <ArrowLeft className="w-3.5 h-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" aria-hidden="true" /> Previous

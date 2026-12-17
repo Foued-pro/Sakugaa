@@ -23,6 +23,8 @@ function posterUrl(post: SakugabooruPost): string {
 export { prettyTag };
 
 export const PAGE_SIZE = 18;
+/** Clips tout public, sans les documents de production. */
+export const SAFE_TAGS = 'rating:s -production_materials';
 
 type TagTypes = Record<string, TagType>;
 

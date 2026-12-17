@@ -7,11 +7,11 @@ import { findTrailingIndex, joinHeadAndIndex } from '@/lib/mp4';
  * cette même image : le passage de la miniature à la lecture est invisible.
  */
 const VIDEO = /^[a-f0-9]{32}\.mp4$/i;
-const WIDTH = 960;
+const WIDTH = 1280;
 const HEAD_BYTES = 1_000_000;
 const MAX_INDEX_BYTES = 2_000_000;
 /** En dessous de ce poids, l'image est noire, blanche ou presque unie. */
-const BLANK_BYTES = 12_000;
+const BLANK_BYTES = 22_000;
 const MONTH = 2_592_000;
 const HOUR = 3_600;
 const HEADERS = { 'User-Agent': 'Sakugaa/1.0 (https://sakugaa.com)' };
@@ -68,8 +68,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
     const { file } = await params;
     if (!VIDEO.test(file)) return new Response('Not found', { status: 404 });
 
+    // L'extraction ne marche pas avec « next dev » : on prend les images du site en ligne.
+    if (process.env.NODE_ENV === 'development') return Response.redirect(`https://sakugaa.com/api/frame/${file}`);
+
     const cache = edgeCache();
-    const key = `${new URL(request.url).origin}/api/frame/${file.toLowerCase()}?w=${WIDTH}`;
+    const key = `${new URL(request.url).origin}/api/frame/${file.toLowerCase()}?w=${WIDTH}&blank=${BLANK_BYTES}`;
     const hit = await cache?.match(key).catch(() => undefined);
     if (hit) return hit.headers.get('content-type') === 'image/jpeg' ? hit : new Response('Not found', { status: 404 });
 

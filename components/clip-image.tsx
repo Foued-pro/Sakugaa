@@ -27,15 +27,16 @@ export function ClipImage({ frame, poster, alt, priority = false }: ClipImagePro
             ref={ref}
             src={src}
             alt={alt}
-            width={960}
-            height={540}
+            width={1280}
+            height={720}
             loading={priority ? 'eager' : 'lazy'}
             fetchPriority={priority ? 'high' : 'auto'}
             decoding="async"
             onError={() => setFailed(true)}
             // La miniature légère occupe la place pendant que l'image nette arrive.
             style={frame && poster ? { backgroundImage: `url("${poster}")` } : undefined}
-            className="absolute inset-0 w-full h-full object-cover bg-cover bg-center"
+            // Texte masqué : sinon il s'affiche sur la carte pendant le chargement.
+            className="absolute inset-0 w-full h-full object-cover bg-cover bg-center text-transparent"
         />
     );
 }

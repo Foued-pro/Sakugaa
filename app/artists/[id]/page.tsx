@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     const { tag, name } = artistDetails(resolved.tag);
     return {
         title: `${name} — best sakuga clips`,
-        description: `Watch the best animation cuts by ${name}: top-rated sakuga clips from the Sakugabooru archive.`,
+        description: `Watch the best animation cuts by ${name}: top-rated sakuga clips from Sakugabooru.`,
         alternates: { canonical: artistHref(tag) },
     };
 }
@@ -51,10 +51,10 @@ export default async function ArtistPage({ params }: PageProps) {
                         <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-foreground">{name}</h1>
                         {style && <p className="text-muted-foreground mt-3 text-lg">Known for: <span className="text-foreground font-medium">{style}</span></p>}
                     </div>
-                    <p className="text-muted-foreground">{resolved.count.toLocaleString('en-US')} clips archived</p>
+                    <p className="text-muted-foreground">{resolved.count.toLocaleString('en-US')} clips</p>
                 </div>
 
-                <ClipGrid clips={clips} priorityCount={3} />
+                <ClipGrid clips={clips} priorityCount={3} featured />
 
                 {clips.length >= PAGE_SIZE && (
                     <div className="flex justify-center mt-14">

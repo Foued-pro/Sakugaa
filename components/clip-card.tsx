@@ -1,14 +1,13 @@
 import { UserRound } from "lucide-react";
+import { CARD_GRID, cardLayout } from "@/components/card-grid";
 import { MediaCard } from "@/components/media-card";
 import type { ClipCardData } from "@/app/type/sakugabooru";
-
-const GRID = "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-6";
 
 export function clipLabel({ title, animators }: ClipCardData): string {
     return animators && animators !== title ? `${title} — ${animators}` : title;
 }
 
-export function ClipCard({ clip, priority = false, index = 0, className }: { clip: ClipCardData; priority?: boolean; index?: number; className?: string }) {
+export function ClipCard({ clip, priority = false, large = false, className }: { clip: ClipCardData; priority?: boolean; large?: boolean; className?: string }) {
     return (
         <MediaCard
             href={`/clips/${clip.id}`}
@@ -18,7 +17,7 @@ export function ClipCard({ clip, priority = false, index = 0, className }: { cli
             subtitle={clip.animators || 'Unknown animator'}
             score={clip.score}
             priority={priority}
-            index={index}
+            large={large}
             blurred={clip.explicit}
             {...(className && { className })}
         >
@@ -36,19 +35,24 @@ export function ClipCard({ clip, priority = false, index = 0, className }: { cli
     );
 }
 
-export function ClipGrid({ clips, priorityCount = 0 }: { clips: ClipCardData[]; priorityCount?: number }) {
+export function ClipGrid({ clips, priorityCount = 0, featured = false }: {
+    clips: ClipCardData[];
+    priorityCount?: number;
+    /** Met certaines cartes en grand, pour les longues listes. */
+    featured?: boolean;
+}) {
     return (
-        <div className={GRID}>
-            {clips.map((clip, i) => <ClipCard key={clip.id} clip={clip} priority={i < priorityCount} index={i} />)}
+        <div className={CARD_GRID}>
+            {clips.map((clip, i) => <ClipCard key={clip.id} clip={clip} priority={i < priorityCount} {...(featured && cardLayout(i))} />)}
         </div>
     );
 }
 
 export function ClipGridSkeleton({ count = 9 }: { count?: number }) {
     return (
-        <div className={GRID} role="status" aria-label="Loading clips">
+        <div className={CARD_GRID} role="status" aria-label="Loading clips">
             {Array.from({ length: count }, (_, i) => (
-                <div key={i} className="aspect-video border border-border bg-card rounded-2xl animate-pulse" />
+                <div key={i} className={`border border-border bg-card rounded-2xl animate-pulse ${cardLayout(i).className ?? 'aspect-video'}`} />
             ))}
         </div>
     );

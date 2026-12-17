@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
+import { CARD_GRID } from "@/components/card-grid";
 import { ClipCard, ClipGrid, clipLabel } from "@/components/clip-card";
 import { ClipImage } from "@/components/clip-image";
 import { HeroVideo } from "@/components/hero-video";
@@ -18,14 +19,14 @@ interface HomeShowcaseProps {
     series: (TrendingSeries & { count: number | null })[];
 }
 
-function Section({ id, title, link, children }: { id?: string; title: string; link: string; children: ReactNode }) {
+function Section({ id, title, link, children }: { id?: string; title: string; link: { label: string; href: string }; children: ReactNode }) {
     return (
-        <section id={id} className="pb-16">
+        <section id={id} className="pb-20 lg:pb-24">
             <div className={CONTAINER}>
-                <div className="flex items-end justify-between gap-4 mb-6">
+                <div className="flex items-end justify-between gap-4 mb-8">
                     <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">{title}</h2>
-                    <Link href="/animations" prefetch={false} className="group inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">
-                        {link} <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+                    <Link href={link.href} prefetch={false} className="group inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">
+                        {link.label} <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
                     </Link>
                 </div>
                 {children}
@@ -39,7 +40,7 @@ function FeaturedClip({ clip, period }: { clip: ClipCardData; period: string }) 
         <Link
             href={`/clips/${clip.id}`}
             prefetch={false}
-            className="rise group relative block lg:col-span-2 lg:row-span-2 aspect-video overflow-hidden rounded-2xl border border-border bg-card transition-colors duration-200 hover:border-white/30"
+            className="group relative block lg:col-span-2 lg:row-span-2 aspect-video overflow-hidden rounded-2xl border border-border bg-card transition-colors duration-200 hover:border-white/30"
         >
             <ClipImage frame={clip.frame} poster={clip.poster} alt={clipLabel(clip)} priority />
             {clip.isVideo && <HeroVideo src={clip.videoSrc} />}
@@ -87,20 +88,20 @@ export function HomeShowcase({ clips, period, series }: HomeShowcaseProps) {
             </section>
 
             {featured && (
-                <section className="pb-16">
-                    <div className={`${CONTAINER} grid grid-cols-1 lg:grid-cols-3 gap-5 md:gap-6`}>
+                <section className="pb-20 lg:pb-24">
+                    <div className={`${CONTAINER} grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6 lg:gap-8`}>
                         <FeaturedClip clip={featured} period={period} />
-                        {others.slice(0, 2).map((clip, i) => (
-                            <ClipCard key={clip.id} clip={clip} priority index={i + 1} className="aspect-video lg:aspect-auto" />
+                        {others.slice(0, 2).map(clip => (
+                            <ClipCard key={clip.id} clip={clip} priority className="aspect-video lg:aspect-auto" />
                         ))}
                     </div>
                 </section>
             )}
 
             {series.length > 0 && (
-                <Section title="Popular anime right now" link="Browse archive">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 md:gap-6">
-                        {series.map(({ tag, name, clip, count }, i) => (
+                <Section title="Popular anime right now" link={{ label: "More anime", href: "/anime" }}>
+                    <div className={CARD_GRID}>
+                        {series.map(({ tag, name, clip, count }) => (
                             <MediaCard
                                 key={tag}
                                 href={`/animations?${new URLSearchParams({ search: tag })}`}
@@ -108,7 +109,6 @@ export function HomeShowcase({ clips, period, series }: HomeShowcaseProps) {
                                 alt={`${name} sakuga clips`}
                                 title={name}
                                 subtitle={count === null ? 'Browse clips' : `${count.toLocaleString("en-US")} clips`}
-                                index={i}
                             />
                         ))}
                     </div>
@@ -116,7 +116,7 @@ export function HomeShowcase({ clips, period, series }: HomeShowcaseProps) {
             )}
 
             {others.length > 2 && (
-                <Section id="trending" title={`Trending this ${period}`} link="View all">
+                <Section id="trending" title={`Trending this ${period}`} link={{ label: "Full ranking", href: `/animations?sort=${period}` }}>
                     <ClipGrid clips={others.slice(2)} />
                 </Section>
             )}

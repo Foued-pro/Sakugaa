@@ -30,7 +30,7 @@ export default function AboutPage() {
                             </div>
                             <h3 className="text-lg font-bold text-foreground mb-2">Curated Clips</h3>
                             <p className="text-muted-foreground text-sm leading-relaxed">
-                                Thousands of clips from the Sakugabooru archive, displayed with the visual
+                                Thousands of clips from Sakugabooru, displayed with the visual
                                 quality they deserve.
                             </p>
                         </div>

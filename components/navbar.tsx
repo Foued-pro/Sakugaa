@@ -8,7 +8,7 @@ import { recordVisit } from "@/lib/nav-history"
 
 const navLinks = [
     { name: "Home", href: "/", desc: "Featured cuts & search" },
-    { name: "Clips", href: "/animations", desc: "Browse the full sakuga archive" },
+    { name: "Clips", href: "/animations", desc: "Browse all sakuga clips" },
     { name: "Animators", href: "/artists", desc: "Discover key animators" },
     { name: "About", href: "/about", desc: "About Sakugaa" },
 ]
