@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ClipDetail } from "@/app/type/sakugabooru";
+import { animeHref, artistHref } from "@/lib/featured-artists";
 
 type Tags = ClipDetail['tags'];
 
@@ -23,10 +24,10 @@ export function ClipTags({ tags }: { tags: Tags }) {
                 <div key={label} className="sm:flex gap-4">
                     <dt className="w-20 shrink-0 mb-2 sm:mb-0 sm:pt-1.5 text-sm text-muted-foreground">{label}</dt>
                     <dd className="flex flex-wrap gap-2">
-                        {list.map(({ name }) => (
+                        {list.map(({ name, type }) => (
                             <Link
                                 key={name}
-                                href={`/animations?${new URLSearchParams({ search: name })}`}
+                                href={type === 'copyright' ? animeHref(name) : type === 'artist' ? artistHref(name) : `/animations?${new URLSearchParams({ search: name })}`}
                                 prefetch={false}
                                 className="btn-smooth px-3.5 py-1.5 border border-border rounded-full bg-card text-sm font-medium text-foreground hover:border-white/35"
                             >

@@ -1,3 +1,5 @@
+import { prettyTag } from '@/lib/pretty-tag';
+
 export interface FeaturedArtist {
     slug: string;
     tag: string;
@@ -12,8 +14,22 @@ export const FEATURED_ARTISTS: FeaturedArtist[] = [
     { slug: "arifumi-imai", tag: "arifumi_imai", name: "Arifumi Imai", style: "3D Camera, Acrobatic" },
 ];
 
-/** yutaka_nakamura → /artists/yutaka-nakamura ; un tag spécial est gardé tel quel. */
+/** yutaka_nakamura → yutaka-nakamura ; un tag spécial est gardé tel quel. */
+function tagSlug(tag: string): string {
+    const simple = /^[a-z0-9]+(_[a-z0-9]+)*$/.test(tag) && !tag.includes('-');
+    return encodeURIComponent(simple ? tag.replace(/_/g, '-') : tag);
+}
+
 export function artistHref(tag: string): string {
-    const simple = /^[a-z0-9]+(_[a-z0-9]+)+$/.test(tag);
-    return `/artists/${encodeURIComponent(simple ? tag.replace(/_/g, '-') : tag)}`;
+    return `/artists/${tagSlug(tag)}`;
+}
+
+/** black_clover → /anime/black-clover */
+export function animeHref(tag: string): string {
+    return `/anime/${tagSlug(tag)}`;
+}
+
+/** jujutsu_kaisen_series → Jujutsu Kaisen */
+export function animeName(tag: string): string {
+    return prettyTag(tag.replace(/_series$/, ''));
 }

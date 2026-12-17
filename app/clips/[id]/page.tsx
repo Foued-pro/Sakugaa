@@ -14,7 +14,7 @@ import { FavoriteButton } from '@/components/favorite-button';
 import { ShareButton } from '@/components/share-button';
 import { DownloadButton } from '@/components/download-button';
 import { prepareFrames } from '@/lib/frames';
-import { artistHref } from '@/lib/featured-artists';
+import { animeHref, artistHref } from '@/lib/featured-artists';
 import { playerLink, readPlayerStart } from '@/lib/player-link';
 import { imageUrl } from '@/lib/proxy';
 import { getClip, getClips, prettyTag } from '@/lib/sakuga';
@@ -83,6 +83,7 @@ export default async function ClipPage({ params, searchParams }: PageProps) {
 
     const artists = clip.tags.filter(t => t.type === 'artist' && t.name !== 'artist_unknown');
     const series = clip.tags.filter(t => t.type === 'copyright');
+    const mainSeries = series.find(t => !t.name.endsWith('_series')) ?? series[0];
     const relatedTag = artists[0]?.name ?? series[0]?.name;
     const related = relatedTag
         ? (await getClips(`${relatedTag} order:score`, 1, 12, 3600).catch(() => [])).filter(c => c.id !== clip.id && !clip.versions.some(v => v.id === c.id)).slice(0, 6)
@@ -188,7 +189,7 @@ export default async function ClipPage({ params, searchParams }: PageProps) {
                                     <Clapperboard size={20} className="text-muted-foreground mt-0.5 shrink-0" aria-hidden="true" />
                                     <div className="min-w-0">
                                         <dt className="text-sm text-muted-foreground mb-1">Series</dt>
-                                        <dd className="font-semibold text-foreground">{clip.title}{clip.source && !isLink(clip.source) && <span className="font-normal text-muted-foreground"> {clip.source}</span>}</dd>
+                                        <dd className="font-semibold text-foreground">{mainSeries ? <Link href={animeHref(mainSeries.name)} prefetch={false} className="underline decoration-white/30 underline-offset-4 hover:text-white">{clip.title}</Link> : clip.title}{clip.source && !isLink(clip.source) && <span className="font-normal text-muted-foreground"> {clip.source}</span>}</dd>
                                     </div>
                                 </div>
                             )}

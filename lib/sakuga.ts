@@ -166,12 +166,14 @@ export const getTagCount = cache(async (tag: string): Promise<number | null> => 
     }
 });
 
+const KINDS = { artist: [1, 'artist'], anime: [3, 'copyright'] } as const;
+
 /**
- * Résout un slug d'URL artiste (/artists/[id]) vers un vrai tag d'animateur Sakugabooru.
+ * Résout un slug d'URL (/artists/[id], /anime/[id]) vers un vrai tag Sakugabooru du bon type.
  * Bloque les opérateurs de recherche (ex. `rating:e`, `-animated`) et gère les tags
  * nativement à tirets comme `ryo-timo` en plus des slugs `yutaka-nakamura`.
  */
-export const resolveArtist = cache(async (rawSlug: string): Promise<{ tag: string; count: number } | null> => {
+async function resolveTag(rawSlug: string, kind: keyof typeof KINDS): Promise<{ tag: string; count: number } | null> {
     let decoded: string;
     try {
         decoded = decodeURIComponent(rawSlug).trim();
@@ -189,12 +191,34 @@ export const resolveArtist = cache(async (rawSlug: string): Promise<{ tag: strin
     for (const candidate of candidates) {
         const tags = await api<ArtistTag[]>('tag.json', { name: candidate, limit: 50 }, 86400);
         const match = tags.find(
-            t => t.name === candidate && (t.type === 1 || t.type === 'artist') && t.name !== 'artist_unknown' && t.count > 0
+            t => t.name === candidate && (KINDS[kind] as readonly (number | string | undefined)[]).includes(t.type) && t.name !== 'artist_unknown' && t.count > 0
         );
         if (match) return { tag: match.name, count: match.count };
     }
     return null;
-});
+}
+
+export const resolveArtist = cache((rawSlug: string) => resolveTag(rawSlug, 'artist'));
+export const resolveAnime = cache((rawSlug: string) => resolveTag(rawSlug, 'anime'));
+
+/** Les anime qui ont le plus de clips sur Sakugabooru. */
+export async function getTopSeries(limit: number): Promise<ArtistTag[]> {
+    const tags = await api<ArtistTag[]>('tag.json', { type: 3, order: 'count', limit }, 86400);
+    return tags.filter(t => t.count > 0).map(({ name, count }) => ({ name, count }));
+}
+
+/** Meilleurs clips d'un anime, et les animateurs qui reviennent le plus parmi ses 100 meilleurs. */
+export async function getAnime(tag: string, maxAnimators = 12) {
+    const { posts, types } = await getPosts(`${tag} order:score`, 100, 1, 3600);
+    const seen = new Map<string, number>();
+    for (const post of posts) {
+        for (const name of describe(post, types).tags) {
+            if (types[name] === 'artist' && name !== 'artist_unknown') seen.set(name, (seen.get(name) ?? 0) + 1);
+        }
+    }
+    const animators = [...seen.entries()].sort((a, b) => b[1] - a[1]).slice(0, maxAnimators).map(([name]) => name);
+    return { clips: posts.slice(0, PAGE_SIZE).map(p => toCard(p, types)), animators };
+}
 
 export function daysAgo(days: number): string {
     return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);

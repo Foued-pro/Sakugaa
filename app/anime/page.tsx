@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { CARD_GRID, CONTAINER } from '@/components/card-grid';
 import { MediaCard } from '@/components/media-card';
 import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
+import { animeHref } from '@/lib/featured-artists';
 import { daysAgo, getTrendingSeries, SAFE_TAGS } from '@/lib/sakuga';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +28,7 @@ export default async function AnimePage() {
                     {series.map(({ tag, name, clip }, i) => (
                         <MediaCard
                             key={tag}
-                            href={`/animations?${new URLSearchParams({ search: tag })}`}
+                            href={animeHref(tag)}
                             clip={clip}
                             alt={`${name} sakuga clips`}
                             title={name}

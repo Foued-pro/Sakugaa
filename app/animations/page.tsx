@@ -6,8 +6,8 @@ import { PendingLabel } from '@/components/link-pending';
 import { Pagination } from '@/components/pagination';
 import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
 import { TagSearch } from '@/components/tag-search';
-import { artistHref } from '@/lib/featured-artists';
-import { getClips, PAGE_SIZE, prettyTag, resolveArtist } from '@/lib/sakuga';
+import { animeHref, artistHref } from '@/lib/featured-artists';
+import { getClips, PAGE_SIZE, prettyTag, resolveAnime, resolveArtist } from '@/lib/sakuga';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,14 +37,17 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
     const subject = tags.map(prettyTag).join(', ');
     const suffix = page > 1 ? `, page ${page}` : '';
     const canonicalTags = [...tags].sort();
-    // Un seul animateur : sa page est la version que Google doit retenir.
-    const artist = tags.length === 1 && page === 1 ? await resolveArtist(tags[0]!).catch(() => null) : null;
+    // Un seul animateur ou un seul anime : sa page est la version que Google doit retenir.
+    const single = tags.length === 1 && page === 1 ? tags[0]! : null;
+    const artist = single ? await resolveArtist(single).catch(() => null) : null;
+    const anime = single && !artist ? await resolveAnime(single).catch(() => null) : null;
+    const own = artist ? artistHref(artist.tag) : anime ? animeHref(anime.tag) : null;
     return {
         title: (subject ? `${subject} sakuga clips` : 'Browse all sakuga clips') + suffix,
         description: subject
             ? `Watch the best ${subject} sakuga: animation cuts from Sakugabooru, with animator credits.`
             : 'Browse thousands of anime sakuga clips by animator, series or technique.',
-        alternates: { canonical: artist ? artistHref(artist.tag) : listHref(canonicalTags, page) },
+        alternates: { canonical: own ?? listHref(canonicalTags, page) },
         ...(tags.length > 1 || page > 1 ? { robots: { index: false, follow: true } } : {}),
     };
 }

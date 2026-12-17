@@ -10,6 +10,7 @@ import { HomeSearch } from "@/components/home-search";
 import { LinkPending, PendingLabel } from "@/components/link-pending";
 import { MediaCard, ScoreBadge } from "@/components/media-card";
 import { ReadyFrames } from "@/components/ready-frames";
+import { animeHref } from "@/lib/featured-artists";
 import type { ClipCardData } from "@/app/type/sakugabooru";
 import type { TrendingSeries } from "@/lib/sakuga";
 
@@ -139,7 +140,7 @@ export function HomeShowcase({ clips, period, series }: HomeShowcaseProps) {
                         {series.map(({ tag, name, clip, count }) => (
                             <MediaCard
                                 key={tag}
-                                href={`/animations?${new URLSearchParams({ search: tag })}`}
+                                href={animeHref(tag)}
                                 clip={clip}
                                 alt={`${name} sakuga clips`}
                                 title={name}
