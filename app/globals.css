@@ -78,3 +78,40 @@ html {
 button, a {
   cursor: pointer;
 }
+
+/* Barre de temps du lecteur : une graduation par image. */
+.frame-slider {
+    --played: 0%;
+    display: block;
+    width: 100%;
+    height: 24px;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+    touch-action: none;
+}
+.frame-slider::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(to right, var(--color-foreground) var(--played), rgb(255 255 255 / 0.18) var(--played));
+}
+.frame-slider::-moz-range-track {
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(to right, var(--color-foreground) var(--played), rgb(255 255 255 / 0.18) var(--played));
+}
+.frame-slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: var(--color-foreground);
+}
+.frame-slider::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--color-foreground);
+}
