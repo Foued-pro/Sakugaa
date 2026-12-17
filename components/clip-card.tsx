@@ -1,7 +1,7 @@
-import Link from "next/link";
-import { ArrowRight, Star, UserRound } from "lucide-react";
+import { Star, UserRound } from "lucide-react";
 import { ClipPreview } from "@/components/clip-preview";
 import { LinkPending } from "@/components/link-pending";
+import { KineticArrow, TiltLink } from "@/components/motion";
 import type { ClipCardData } from "@/app/type/sakugabooru";
 
 export function clipLabel({ title, animators }: ClipCardData): string {
@@ -10,14 +10,14 @@ export function clipLabel({ title, animators }: ClipCardData): string {
 
 function ClipCard({ clip, priority = false, index = 0 }: { clip: ClipCardData; priority?: boolean; index?: number }) {
     return (
-        <Link
+        <TiltLink
             href={`/clips/${clip.id}`}
             prefetch={false}
             data-clip-card
-            style={{ animationDelay: `${Math.min(index, 11) * 35}ms` }}
-            className="card-rise group relative block aspect-video rounded-2xl overflow-hidden bg-card border border-border transition-[transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:border-white/30 hover:shadow-[0_18px_38px_-12px_rgba(0,0,0,0.8)] active:translate-y-0 active:scale-[0.985]"
+            style={{ animationDelay: `${Math.min(index, 11) * 45}ms` }}
+            className="card-rise group relative block aspect-video rounded-2xl overflow-hidden bg-card border border-border hover:border-white/30 hover:shadow-[0_22px_45px_-14px_rgba(0,0,0,0.85)] active:scale-[0.985]"
         >
-            <div className={clip.explicit ? 'absolute inset-0 blur-2xl scale-110 group-hover:blur-none group-hover:scale-100 group-focus-visible:blur-none group-focus-visible:scale-100 transition-[filter,transform] duration-300' : 'absolute inset-0 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.035]'}>
+            <div className={clip.explicit ? 'absolute inset-0 blur-2xl scale-110 group-hover:blur-none group-hover:scale-100 group-focus-visible:blur-none group-focus-visible:scale-100 transition-[filter,transform] duration-300' : 'absolute inset-0 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]'}>
                 <ClipPreview videoSrc={clip.videoSrc} poster={clip.poster} alt={clipLabel(clip)} priority={priority} />
             </div>
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent pointer-events-none" />
@@ -44,12 +44,10 @@ function ClipCard({ clip, priority = false, index = 0 }: { clip: ClipCardData; p
                     </h3>
                     <p className="text-xs text-white/70 mt-0.5 truncate">{clip.animators || 'Unknown animator'}</p>
                 </div>
-                <span className="w-8 h-8 rounded-full bg-black/70 backdrop-blur-md border border-white/15 flex items-center justify-center shrink-0 opacity-0 translate-y-1.5 scale-90 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-100 transition-[opacity,transform] duration-200">
-                    <ArrowRight className="w-4 h-4 text-foreground" aria-hidden="true" />
-                </span>
+                <KineticArrow />
             </div>
             <LinkPending />
-        </Link>
+        </TiltLink>
     );
 }
 

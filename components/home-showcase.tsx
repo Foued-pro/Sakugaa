@@ -4,6 +4,7 @@ import { ClipGrid, clipLabel } from "@/components/clip-card";
 import { ClipPreview } from "@/components/clip-preview";
 import { HomeSearch } from "@/components/home-search";
 import { LinkPending } from "@/components/link-pending";
+import { KineticArrow, KineticText, ScrollReveal, TiltLink } from "@/components/motion";
 import type { ClipCardData } from "@/app/type/sakugabooru";
 
 export interface SeriesWithClip {
@@ -29,23 +30,38 @@ export function HomeShowcase({ hero, trending, period, series }: HomeShowcasePro
             <section className="pt-32 pb-9">
                 <div className="mx-auto max-w-[1480px] px-5 md:px-10 text-center">
                     <h1 className="text-3xl sm:text-5xl font-bold tracking-[-0.03em] text-foreground max-w-3xl mx-auto leading-[1.08]">
-                        Discover the best anime animation scenes
+                        <KineticText text="Discover the best anime animation scenes" />
                     </h1>
-                    <p className="text-sm sm:text-base text-muted-foreground mt-2.5 mb-6 max-w-xl mx-auto">
+                    <p
+                        className="blur-rise text-sm sm:text-base text-muted-foreground mt-2.5 mb-6 max-w-xl mx-auto"
+                        style={{ animationDelay: "180ms" }}
+                    >
                         Search 100,000+ clips by anime, animator, or technique
                     </p>
-                    <HomeSearch size="large" centered />
+                    <div className="blur-rise" style={{ animationDelay: "260ms" }}>
+                        <HomeSearch size="large" centered />
+                    </div>
                 </div>
             </section>
 
             {main && (
                 <section className="pb-14">
                     <div className="mx-auto max-w-[1480px] px-5 md:px-10">
-                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                            <Link
+                        <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-4">
+                            {main.poster && (
+                                <img
+                                    src={main.poster}
+                                    alt=""
+                                    aria-hidden="true"
+                                    className="ambilight-pulse pointer-events-none hidden lg:block absolute -inset-x-6 -inset-y-6 -z-10 w-[68%] h-[112%] object-cover blur-[85px] saturate-150 rounded-full"
+                                />
+                            )}
+
+                            <TiltLink
                                 href={`/clips/${main.id}`}
                                 prefetch={false}
-                                className="lg:col-span-8 group relative aspect-video lg:aspect-auto lg:min-h-[420px] rounded-2xl overflow-hidden bg-card border border-border transition-[transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-white/30 hover:shadow-[0_20px_44px_-14px_rgba(0,0,0,0.85)] active:scale-[0.99]"
+                                style={{ animationDelay: "140ms" }}
+                                className="shutter-reveal lg:col-span-8 group relative aspect-video lg:aspect-auto lg:min-h-[420px] rounded-2xl overflow-hidden bg-card border border-border hover:border-white/30 hover:shadow-[0_24px_50px_-14px_rgba(0,0,0,0.9)] active:scale-[0.99]"
                             >
                                 {main.isVideo ? (
                                     <video
@@ -55,13 +71,13 @@ export function HomeShowcase({ hero, trending, period, series }: HomeShowcasePro
                                         muted
                                         loop
                                         playsInline
-                                        className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
+                                        className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
                                     />
                                 ) : (
                                     <img
                                         src={main.poster}
                                         alt={clipLabel(main)}
-                                        className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
+                                        className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
                                     />
                                 )}
                                 <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
@@ -82,22 +98,27 @@ export function HomeShowcase({ hero, trending, period, series }: HomeShowcasePro
                                         <p className="text-sm text-white/80 mt-1 truncate">{main.animators || "Sakugabooru Archive"}</p>
                                     </div>
                                     <span className="btn-smooth inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-black/65 backdrop-blur-md border border-white/20 text-foreground text-sm font-semibold group-hover:bg-[#282833] group-hover:border-white/35">
-                                        Watch cut <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+                                        Watch cut
+                                        <span className="relative inline-flex w-4 h-4 overflow-hidden items-center justify-center">
+                                            <ArrowRight className="w-4 h-4 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-4 group-hover:opacity-0" aria-hidden="true" />
+                                            <ArrowRight className="w-4 h-4 absolute -translate-x-4 opacity-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0 group-hover:opacity-100" aria-hidden="true" />
+                                        </span>
                                     </span>
                                 </div>
                                 <LinkPending />
-                            </Link>
+                            </TiltLink>
 
                             <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
-                                {secondary.map((clip) => (
-                                    <Link
+                                {secondary.map((clip, i) => (
+                                    <TiltLink
                                         key={clip.id}
                                         href={`/clips/${clip.id}`}
                                         prefetch={false}
                                         data-clip-card
-                                        className="group relative aspect-video lg:aspect-auto lg:flex-1 rounded-2xl overflow-hidden bg-card border border-border transition-[transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-white/30 hover:shadow-[0_18px_38px_-12px_rgba(0,0,0,0.8)] active:scale-[0.985]"
+                                        style={{ animationDelay: `${220 + i * 90}ms` }}
+                                        className="shutter-reveal group relative aspect-video lg:aspect-auto lg:flex-1 rounded-2xl overflow-hidden bg-card border border-border hover:border-white/30 hover:shadow-[0_20px_42px_-12px_rgba(0,0,0,0.85)] active:scale-[0.985]"
                                     >
-                                        <div className="absolute inset-0 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]">
+                                        <div className="absolute inset-0 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]">
                                             <ClipPreview videoSrc={clip.videoSrc} poster={clip.poster} alt={clipLabel(clip)} priority />
                                         </div>
                                         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent pointer-events-none" />
@@ -114,12 +135,10 @@ export function HomeShowcase({ hero, trending, period, series }: HomeShowcasePro
                                                 </h3>
                                                 <p className="text-xs text-white/75 truncate">{clip.animators || "Unknown animator"}</p>
                                             </div>
-                                            <span className="w-8 h-8 rounded-full bg-black/70 backdrop-blur-md border border-white/15 flex items-center justify-center shrink-0 opacity-0 translate-y-1.5 scale-90 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-100 transition-[opacity,transform] duration-200">
-                                                <ArrowRight className="w-4 h-4 text-foreground" aria-hidden="true" />
-                                            </span>
+                                            <KineticArrow />
                                         </div>
                                         <LinkPending />
-                                    </Link>
+                                    </TiltLink>
                                 ))}
                             </div>
                         </div>
@@ -129,42 +148,42 @@ export function HomeShowcase({ hero, trending, period, series }: HomeShowcasePro
 
             {trending.length > 0 && (
                 <section id="trending" className="py-10">
-                    <div className="mx-auto max-w-[1480px] px-5 md:px-10">
+                    <ScrollReveal className="mx-auto max-w-[1480px] px-5 md:px-10">
                         <div className="flex items-end justify-between gap-4 mb-7">
                             <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
                                 Trending this {period}
                             </h2>
                             <Link href="/animations" prefetch={false} className="group inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">
-                                View all <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+                                View all <ArrowRight className="w-4 h-4 transition-transform duration-250 group-hover:translate-x-1" aria-hidden="true" />
                             </Link>
                         </div>
                         <ClipGrid clips={trending} priorityCount={3} />
-                    </div>
+                    </ScrollReveal>
                 </section>
             )}
 
             <section className="py-10 pb-16">
-                <div className="mx-auto max-w-[1480px] px-5 md:px-10">
+                <ScrollReveal className="mx-auto max-w-[1480px] px-5 md:px-10">
                     <div className="flex items-end justify-between gap-4 mb-7">
                         <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
                             Popular anime
                         </h2>
                         <Link href="/animations" prefetch={false} className="group inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">
-                            Browse archive <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+                            Browse archive <ArrowRight className="w-4 h-4 transition-transform duration-250 group-hover:translate-x-1" aria-hidden="true" />
                         </Link>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 md:gap-6">
                         {series.map((item) => (
-                            <Link
+                            <TiltLink
                                 key={item.tag}
                                 href={`/animations?${new URLSearchParams({ search: item.tag })}`}
                                 prefetch={false}
                                 data-clip-card
-                                className="group relative aspect-video rounded-xl overflow-hidden bg-card border border-border transition-[transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:border-white/30 hover:shadow-[0_18px_38px_-12px_rgba(0,0,0,0.8)] active:translate-y-0 active:scale-[0.985]"
+                                className="group relative aspect-video rounded-xl overflow-hidden bg-card border border-border hover:border-white/30 hover:shadow-[0_20px_42px_-12px_rgba(0,0,0,0.85)] active:scale-[0.985]"
                             >
                                 {item.clip && (
-                                    <div className="absolute inset-0 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.035]">
+                                    <div className="absolute inset-0 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]">
                                         <ClipPreview
                                             videoSrc={item.clip.videoSrc}
                                             poster={item.clip.poster}
@@ -182,15 +201,13 @@ export function HomeShowcase({ hero, trending, period, series }: HomeShowcasePro
                                             </p>
                                         )}
                                     </div>
-                                    <span className="w-8 h-8 rounded-full bg-black/70 backdrop-blur-md border border-white/15 flex items-center justify-center shrink-0 opacity-0 translate-y-1.5 scale-90 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-100 transition-[opacity,transform] duration-200">
-                                        <ArrowRight className="w-4 h-4 text-foreground" aria-hidden="true" />
-                                    </span>
+                                    <KineticArrow />
                                 </div>
                                 <LinkPending />
-                            </Link>
+                            </TiltLink>
                         ))}
                     </div>
-                </div>
+                </ScrollReveal>
             </section>
         </main>
     );

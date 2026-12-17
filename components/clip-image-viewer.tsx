@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { X, ZoomIn, ZoomOut } from "lucide-react";
+
+const emptySubscribe = () => () => {};
 
 interface ClipImageViewerProps {
     src: string;
@@ -19,6 +22,7 @@ const CLOSE_DURATION_MS = 230;
 const clampScale = (value: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
 
 export function ClipImageViewer({ src, fullSrc, alt, width, height }: ClipImageViewerProps) {
+    const isClient = useSyncExternalStore(emptySubscribe, () => true, () => false);
     const [mounted, setMounted] = useState(false);
     const [visible, setVisible] = useState(false);
     const [scale, setScale] = useState(1);
@@ -185,7 +189,7 @@ export function ClipImageViewer({ src, fullSrc, alt, width, height }: ClipImageV
                 </span>
             </button>
 
-            {mounted && (
+            {isClient && mounted && createPortal(
                 <div
                     role="dialog"
                     aria-modal="true"
@@ -240,7 +244,8 @@ export function ClipImageViewer({ src, fullSrc, alt, width, height }: ClipImageV
                             className="max-w-[94vw] max-h-[90vh] object-contain"
                         />
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </>
     );

@@ -103,7 +103,7 @@ export function TagSearch({ tags }: { tags: string[] }) {
                     autoCapitalize="none"
                     spellCheck={false}
                     placeholder="Search animator, series..."
-                    className="w-full pl-12 pr-24 py-3.5 bg-card border border-border focus:border-white/35 rounded-full text-base text-foreground placeholder:text-muted-foreground focus:outline-none transition-colors"
+                    className="w-full pl-12 pr-24 py-3.5 bg-card border border-border focus:border-white/35 focus:shadow-[0_0_0_4px_rgba(255,255,255,0.05),0_14px_34px_-10px_rgba(0,0,0,0.8)] rounded-full text-base text-foreground placeholder:text-muted-foreground focus:outline-none transition-[border-color,box-shadow] duration-300"
                     value={value}
                     onFocus={loadTags}
                     onChange={(e) => onChange(e.target.value)}
@@ -122,7 +122,7 @@ export function TagSearch({ tags }: { tags: string[] }) {
                 </button>
 
                 {suggestions.length > 0 && (
-                    <ul id="tag-suggestions" role="listbox" className="absolute top-[calc(100%+8px)] left-0 right-0 bg-card border border-border rounded-2xl overflow-hidden z-50 p-1.5 shadow-2xl">
+                    <ul id="tag-suggestions" role="listbox" className="dropdown-enter absolute top-[calc(100%+8px)] left-0 right-0 bg-card/95 backdrop-blur-md border border-border rounded-2xl overflow-hidden z-50 p-1.5 shadow-2xl">
                         {suggestions.map((tag, i) => (
                             <li
                                 key={tag}

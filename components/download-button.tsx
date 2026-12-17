@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { Clock, Download, X } from "lucide-react";
+
+const emptySubscribe = () => () => {};
 
 const STORAGE_KEY = "sakugaa-dl-log";
 const LIMIT_PER_MIN = 10;
@@ -40,6 +43,7 @@ function recordDownload() {
 }
 
 export function DownloadButton({ fileUrl, clipId, fileSize, ext }: DownloadButtonProps) {
+    const isClient = useSyncExternalStore(emptySubscribe, () => true, () => false);
     const [downloading, setDownloading] = useState(false);
     const [cooldown, setCooldown] = useState(0);
     const [dismissed, setDismissed] = useState(false);
@@ -135,7 +139,7 @@ export function DownloadButton({ fileUrl, clipId, fileSize, ext }: DownloadButto
                 {downloading ? "Downloading…" : "Download"}
             </button>
 
-            {showPopup && (
+            {isClient && showPopup && createPortal(
                 <div
                     role="status"
                     aria-live="polite"
@@ -175,7 +179,8 @@ export function DownloadButton({ fileUrl, clipId, fileSize, ext }: DownloadButto
                             />
                         </div>
                     )}
-                </div>
+                </div>,
+                document.body
             )}
         </>
     );
