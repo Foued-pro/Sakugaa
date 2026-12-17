@@ -6,8 +6,10 @@
 // @ts-expect-error : fichier créé par « opennextjs-cloudflare build », sans types.
 import next from './.open-next/worker.js';
 import { frameKey, frameTime } from './lib/frame-key';
+import { accountResponse } from './server/accounts';
+import type { AccountEnv } from './server/env';
 
-interface Env {
+interface Env extends AccountEnv {
     VERSION?: { id: string };
     WORKER_SELF_REFERENCE?: { fetch(request: Request): Promise<Response> };
 }
@@ -92,6 +94,8 @@ const worker = {
     async fetch(request: Request, env: Env, ctx: Context): Promise<Response> {
         const url = new URL(request.url);
         if (SCANNER.test(url.pathname)) return new Response('Not found', { status: 404 });
+        const account = await accountResponse(request, url, env, ctx);
+        if (account) return account;
         if (request.method !== 'GET') return next.fetch(request, env, ctx);
 
         const file = url.pathname.match(FRAME)?.[1];

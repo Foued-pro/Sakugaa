@@ -14,9 +14,9 @@ export function LegalPage({ title, updated, children }: { title: string; updated
     );
 }
 
-export function LegalSection({ title, children }: { title: string; children: ReactNode }) {
+export function LegalSection({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
     return (
-        <section>
+        <section id={id} className="scroll-mt-28">
             <h2 className="text-xl font-bold text-foreground">{title}</h2>
             <div className="mt-3 space-y-3 text-muted-foreground leading-relaxed">{children}</div>
         </section>

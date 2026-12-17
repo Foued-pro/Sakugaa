@@ -1,0 +1,23 @@
+/** Règles communes au navigateur et au serveur ; seul le serveur fait foi. */
+export const COMMENT_MAX = 1000;
+export const MAX_FAVORITES = 1000;
+export const REPORT_REASONS = { spam: 'Spam', harassment: 'Harassment or hate', illegal: 'Illegal content', other: 'Something else' } as const;
+export type ReportReason = keyof typeof REPORT_REASONS;
+
+/** Lettres sans accent, chiffres et « _ » : aucun sosie possible avec un autre alphabet. */
+export const NAME_PATTERN = '[A-Za-z0-9_]{3,20}';
+const VALID_NAME = new RegExp(`^${NAME_PATTERN}$`);
+const RESERVED = /admin|moderat|sakugaa|official|support|staff|^system$|^deleted$/i;
+
+export function parseName(value: unknown): string | null {
+    return typeof value === 'string' && VALID_NAME.test(value) && !RESERVED.test(value) ? value : null;
+}
+
+/** Caractères invisibles, de contrôle, ou qui inversent le sens de lecture. Le retour à la ligne est gardé. */
+const HIDDEN = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F​‎‏‪-‮⁠-⁩﻿]/g;
+
+export function parseComment(value: unknown): string | null {
+    if (typeof value !== 'string' || value.length > COMMENT_MAX * 2) return null;
+    const text = value.replace(/\r\n?/g, '\n').replace(HIDDEN, '').replace(/\n{3,}/g, '\n\n').trim();
+    return text && text.length <= COMMENT_MAX ? text : null;
+}

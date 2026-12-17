@@ -35,8 +35,27 @@ export default function PrivacyPage() {
 
             <LegalSection title="Favorites">
                 <p>
-                    The clips you add to your favorites are stored only in your browser. We never receive this list.
-                    Clearing your browser data deletes it.
+                    Without an account, your favorites are stored only in your browser and we never receive them. If you
+                    sign in, they are copied to your account so you can find them on your other devices.
+                </p>
+            </LegalSection>
+
+            <LegalSection title="Accounts and comments">
+                <p>
+                    An account is optional and reserved for people aged 15 or over. You sign in with Google, which only
+                    sends us an account number. We do not ask for your email, real name or photo, and we never see your
+                    password. We keep a coded version of this number, the name you choose, your favorites, your comments
+                    and the reports you send. Your name and comments are public. We use this data to provide the service
+                    you asked for.
+                </p>
+                <p>
+                    A cookie keeps you signed in for up to 30 days. It is required for accounts to work and is not used
+                    for tracking.
+                </p>
+                <p>
+                    We keep this data until you delete it. You can delete a comment at any time, or your whole account
+                    from the <Link href="/account" className={legalLink}>account page</Link>. Technical backups may keep
+                    deleted data for up to 30 days.
                 </p>
             </LegalSection>
 
@@ -50,9 +69,9 @@ export default function PrivacyPage() {
 
             <LegalSection title="Services that receive data">
                 <ul className="list-disc pl-5 space-y-2">
-                    <li><strong>Cloudflare</strong> hosts the site, protects it and delivers contact messages. It processes technical data such as your IP address.</li>
+                    <li><strong>Cloudflare</strong> hosts the site and its database, protects it and delivers contact messages. It processes technical data such as your IP address.</li>
                     <li><strong>Sakugabooru</strong> hosts the videos. Your browser loads them directly from its servers, which therefore receive your IP address.</li>
-                    <li><strong>Google</strong> provides Google Analytics, only if you accept, and the mailbox that receives contact messages.</li>
+                    <li><strong>Google</strong> provides Google Analytics, only if you accept, sign-in, only if you use it, and the mailbox that receives contact messages.</li>
                 </ul>
                 <p>
                     Some of these services may process data outside the European Union, including in the United States.

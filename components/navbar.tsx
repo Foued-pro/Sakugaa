@@ -1,6 +1,6 @@
 "use client"
 
-import { Heart, Menu, X, ArrowRight } from "lucide-react"
+import { Heart, Menu, UserRound, X, ArrowRight } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -8,6 +8,7 @@ import { CONTAINER } from "@/components/card-grid"
 import { HoverLink } from "@/components/hover-link"
 import { PendingLabel } from "@/components/link-pending"
 import { LogoMark } from "@/components/logo-mark"
+import { useAccount } from "@/lib/account"
 import { recordVisit } from "@/lib/nav-history"
 
 const navLinks = [
@@ -21,6 +22,7 @@ const navLinks = [
 
 export function Navbar() {
     const pathname = usePathname()
+    const account = useAccount()
     const [menuMounted, setMenuMounted] = useState(false)
     const [menuVisible, setMenuVisible] = useState(false)
     const [scrolled, setScrolled] = useState(false)
@@ -178,6 +180,17 @@ export function Navbar() {
                             className="btn-smooth w-10 h-10 flex items-center justify-center rounded-full bg-surface-muted border border-border text-foreground hover:border-white/35"
                         >
                             <Heart size={18} className={pathname === '/favorites' ? 'fill-current' : ''} aria-hidden="true" />
+                        </Link>
+                        <Link
+                            href="/account"
+                            prefetch={false}
+                            onClick={close}
+                            aria-label={account ? 'Account' : 'Sign in'}
+                            title={account ? 'Account' : 'Sign in'}
+                            aria-current={pathname === '/account' ? 'page' : undefined}
+                            className="btn-smooth w-10 h-10 flex items-center justify-center rounded-full bg-surface-muted border border-border text-foreground text-sm font-bold uppercase hover:border-white/35"
+                        >
+                            {account?.name?.[0] ?? <UserRound size={18} aria-hidden="true" />}
                         </Link>
                         <button
                             type="button"

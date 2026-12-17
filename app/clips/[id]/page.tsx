@@ -9,6 +9,7 @@ import { ClipImageViewer } from '@/components/clip-image-viewer';
 import { ClipPlayer } from '@/components/clip-player';
 import { ClipTags } from '@/components/clip-tags';
 import { ClipVersions, CompareButton } from '@/components/clip-versions';
+import { Comments } from '@/components/comments';
 import { FavoriteButton } from '@/components/favorite-button';
 import { ShareButton } from '@/components/share-button';
 import { DownloadButton } from '@/components/download-button';
@@ -160,6 +161,8 @@ export default async function ClipPage({ params, searchParams }: PageProps) {
                         <section aria-label="Tags">
                             <ClipTags tags={clip.tags} />
                         </section>
+
+                        <Comments key={clip.id} clipId={clip.id} />
                     </div>
 
                     <aside className="bg-card border border-border rounded-2xl p-6 md:p-7 h-fit lg:sticky lg:top-24">
