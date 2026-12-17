@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type SubmitEvent } from "react";
 import { AvatarPicker } from "@/components/avatar";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { GoogleButton } from "@/components/google-button";
 import { Moderation } from "@/components/moderation";
 import { api, errorCode, setAccount, useAccount, type Account } from "@/lib/account";
@@ -55,7 +56,7 @@ function NameForm({ account, next }: { account: Account; next: string | null }) 
     );
 }
 
-function SessionCard({ account }: { account: Account }) {
+function SessionCard() {
     const [problem, setProblem] = useState('');
     const [confirming, setConfirming] = useState(false);
 
@@ -73,23 +74,15 @@ function SessionCard({ account }: { account: Account }) {
     return (
         <section className={card}>
             <h2 className="text-lg font-bold text-foreground">Your account</h2>
-            <p className="mt-1 text-sm text-muted-foreground break-all">Account ID: {account.id}</p>
             <div className="flex flex-wrap gap-3 mt-5">
                 <button type="button" className={quietButton} onClick={() => void leave('auth/signout', 'POST')}>Sign out</button>
                 <button type="button" className={quietButton} onClick={() => void leave('auth/signout/everywhere', 'POST')}>Sign out on all devices</button>
             </div>
 
             <div className="mt-7 pt-6 border-t border-border">
-                {confirming ? (
-                    <>
-                        <p className="text-sm text-foreground">This deletes your account, picture, favorites and comments. It cannot be undone.</p>
-                        <div className="flex flex-wrap gap-3 mt-4">
-                            <button type="button" className="btn-smooth px-5 py-2.5 rounded-full text-sm font-semibold bg-rose-500 text-white hover:bg-rose-400" onClick={() => void leave('me', 'DELETE')}>Delete everything</button>
-                            <button type="button" className={quietButton} onClick={() => setConfirming(false)}>Cancel</button>
-                        </div>
-                    </>
-                ) : (
-                    <button type="button" className="text-sm text-rose-400 underline underline-offset-4 hover:text-rose-300" onClick={() => setConfirming(true)}>Delete my account</button>
+                <button type="button" className="text-sm text-rose-400 underline underline-offset-4 hover:text-rose-300" onClick={() => setConfirming(true)}>Delete my account</button>
+                {confirming && (
+                    <ConfirmDialog title="Delete your account?" text="Your picture, favorites and comments will be deleted too. This cannot be undone." action="Delete" onConfirm={() => void leave('me', 'DELETE')} onClose={() => setConfirming(false)} />
                 )}
             </div>
             {problem === 'recent' ? (
@@ -126,7 +119,7 @@ export function AccountPanel() {
     return (
         <div className="space-y-6">
             <NameForm account={account} next={localPath(params.get('next'))} />
-            <SessionCard account={account} />
+            <SessionCard />
             {account.admin && <Moderation />}
         </div>
     );

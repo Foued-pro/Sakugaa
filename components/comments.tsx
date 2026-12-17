@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { Avatar } from "@/components/avatar";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { GoogleButton } from "@/components/google-button";
 import { api, errorCode, useAccount } from "@/lib/account";
 import { COMMENT_MAX, REPORT_REASONS, type ReportReason } from "@/lib/account-rules";
@@ -42,6 +43,7 @@ export function Comments({ clipId }: { clipId: number }) {
     const [more, setMore] = useState(false);
     const [problem, setProblem] = useState('');
     const [sending, setSending] = useState(false);
+    const [removing, setRemoving] = useState<number | null>(null);
 
     // Chargés seulement quand on approche : la plupart des visites n'en ont pas besoin.
     useEffect(() => {
@@ -85,7 +87,6 @@ export function Comments({ clipId }: { clipId: number }) {
     }
 
     const remove = async (id: number) => {
-        if (!window.confirm('Delete this comment?')) return;
         try {
             await api(`comments/${id}`, 'DELETE');
             setComments(list => list?.filter(comment => comment.id !== id) ?? null);
@@ -129,12 +130,15 @@ export function Comments({ clipId }: { clipId: number }) {
                             </p>
                             <p className="mt-1 mb-2 text-foreground/90 leading-relaxed whitespace-pre-wrap break-words">{comment.body}</p>
                             {comment.mine
-                                ? <button type="button" className={small} onClick={() => void remove(comment.id)}>Delete</button>
+                                ? <button type="button" className={small} onClick={() => setRemoving(comment.id)}>Delete</button>
                                 : <Report id={comment.id} signedIn={Boolean(account)} />}
                         </div>
                     </li>
                 ))}
             </ul>
+            {removing !== null && (
+                <ConfirmDialog title="Delete this comment?" text="It will disappear for everyone. This cannot be undone." action="Delete" onConfirm={() => void remove(removing)} onClose={() => setRemoving(null)} />
+            )}
             {more && <button type="button" onClick={() => void loadMore()} className="btn-smooth mt-6 px-5 py-2.5 rounded-full text-sm font-medium border border-border bg-surface-muted text-foreground hover:border-white/35">Show more</button>}
         </section>
     );

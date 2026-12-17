@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Avatar } from "@/components/avatar";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { GoogleButton } from "@/components/google-button";
 import { api, errorCode } from "@/lib/account";
 
@@ -14,6 +15,7 @@ const button = "btn-smooth px-4 py-2 rounded-full text-sm font-medium border bor
 export function Moderation() {
     const [reports, setReports] = useState<Reported[] | null>(null);
     const [problem, setProblem] = useState('');
+    const [blocking, setBlocking] = useState<Reported | null>(null);
 
     useEffect(() => {
         api<{ reports: Reported[] }>('admin/reports').then(data => setReports(data.reports), error => setProblem(errorCode(error)));
@@ -59,11 +61,14 @@ export function Moderation() {
                             <button type="button" className={button} onClick={() => void act(`comments/${report.id}/keep`, item => item.id === report.id)}>Keep</button>
                             <button type="button" className={button} onClick={() => void act(`comments/${report.id}/remove`, item => item.id === report.id)}>Remove</button>
                             {report.avatar && <button type="button" className={button} onClick={() => void removePicture(report.userId)}>Remove picture</button>}
-                            <button type="button" className={`${button} text-rose-400`} onClick={() => { if (window.confirm(`Block ${report.name} and hide all their comments?`)) void act(`users/${report.userId}/ban`, item => item.userId === report.userId); }}>Block user</button>
+                            <button type="button" className={`${button} text-rose-400`} onClick={() => setBlocking(report)}>Block user</button>
                         </div>
                     </li>
                 ))}
             </ul>
+            {blocking && (
+                <ConfirmDialog title={`Block ${blocking.name}?`} text="They will be signed out and all their comments will be hidden." action="Block" onConfirm={() => void act(`users/${blocking.userId}/ban`, item => item.userId === blocking.userId)} onClose={() => setBlocking(null)} />
+            )}
         </section>
     );
 }

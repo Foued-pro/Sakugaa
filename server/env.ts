@@ -16,7 +16,7 @@ export interface AccountEnv {
     GOOGLE_CLIENT_SECRET?: string;
     /** Clé de l'empreinte des identifiants Google. La perdre, c'est perdre tous les comptes. */
     ACCOUNT_KEY?: string;
-    /** Identifiant du compte qui modère, lu sur la page /account. */
+    /** Identifiant du compte qui modère (colonne « id » de la table users). */
     ADMIN_ID?: string;
     /** Adresse du site, à changer seulement en local. */
     SITE_ORIGIN?: string;
