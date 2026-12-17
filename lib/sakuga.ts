@@ -7,7 +7,8 @@ import { cache } from 'react';
 import { cachedFetch } from '@/lib/edge-cache';
 import { prettyTag } from '@/lib/pretty-tag';
 import { frameUrl, imageUrl, videoUrl } from '@/lib/proxy';
-import type { ArtistTag, ClipCardData, ClipDetail, SakugabooruPost, TagType } from '@/app/type/sakugabooru';
+import { drawingStage } from '@/lib/stage';
+import type { ArtistTag, ClipCardData, ClipDetail, ClipVersion, SakugabooruPost, TagType } from '@/app/type/sakugabooru';
 
 const API = 'https://www.sakugabooru.com';
 const HEADERS = { 'User-Agent': 'Sakugaa/1.0 (https://sakugaa.com)' };
@@ -103,12 +104,35 @@ export async function getTrendingSeries(tags: string, limit: number): Promise<Tr
         .map(({ tag, name, clip }) => ({ tag, name, clip }));
 }
 
+/**
+ * Toutes les versions d'un même plan, clip demandé compris. Sakugabooru les relie par
+ * « parent » et « enfants », mais le parent est tantôt l'animation terminée, tantôt les
+ * dessins : on classe donc d'après les tags, jamais d'après ce lien.
+ */
+async function getVersions(post: SakugabooruPost): Promise<ClipVersion[]> {
+    const roots = [post.parent_id, post.has_children && post.id].filter((id): id is number => Boolean(id));
+    if (!roots.length) return [];
+    const families = await Promise.all(roots.map(id => getPosts(`parent:${id}`, 40, 1, 3600).catch(() => null)));
+    const versions = new Map<number, ClipVersion>();
+    for (const family of families) {
+        for (const member of family?.posts ?? []) {
+            versions.set(member.id, {
+                ...toCard(member, family!.types),
+                stage: drawingStage(member.tags.split(' ')),
+                imageSrc: imageUrl(member.sample_url ?? member.file_url),
+            });
+        }
+    }
+    return versions.size > 1 ? [...versions.values()].sort((a, b) => b.score - a.score) : [];
+}
+
 export const getClip = cache(async (id: string): Promise<ClipDetail | null> => {
     if (!/^\d{1,9}$/.test(id)) return null;
     const { posts, types } = await getPosts(`id:${id}`, 1, 1, 3600);
     const post = posts[0];
     if (!post) return null;
     const { tags } = describe(post, types);
+    const versions = await getVersions(post);
     return {
         ...toCard(post, types),
         tags: tags.map(name => ({ name, type: types[name] ?? 'general' })),
@@ -123,6 +147,7 @@ export const getClip = cache(async (id: string): Promise<ClipDetail | null> => {
         fileUrl: post.file_url ?? '',
         imageSrc: imageUrl(post.sample_url ?? post.file_url),
         rating: post.rating,
+        versions,
     };
 });
 

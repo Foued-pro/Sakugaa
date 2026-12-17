@@ -1,15 +1,18 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Calendar, Clapperboard, ExternalLink, Star, Tag, User } from 'lucide-react';
+import { Calendar, Clapperboard, ExternalLink, Star, User } from 'lucide-react';
 import { CONTAINER } from '@/components/card-grid';
 import { BackLink } from '@/components/back-link';
 import { clipLabel, ClipGrid } from '@/components/clip-card';
 import { ClipImageViewer } from '@/components/clip-image-viewer';
 import { ClipPlayer } from '@/components/clip-player';
+import { ClipTags } from '@/components/clip-tags';
+import { ClipVersions } from '@/components/clip-versions';
 import { DownloadButton } from '@/components/download-button';
 import { prepareFrames } from '@/lib/frames';
 import { artistHref } from '@/lib/featured-artists';
+import { readPlayerStart } from '@/lib/player-link';
 import { imageUrl } from '@/lib/proxy';
 import { getClip, getClips, prettyTag } from '@/lib/sakuga';
 import type { ClipDetail } from '@/app/type/sakugabooru';
@@ -18,6 +21,7 @@ export const dynamic = 'force-dynamic';
 
 interface PageProps {
     params: Promise<{ id: string }>;
+    searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
 function describe(clip: ClipDetail) {
@@ -64,19 +68,20 @@ const formatDate = (timestamp: number) =>
 
 const isLink = (source: string) => /^https?:\/\//i.test(source);
 
-export default async function ClipPage({ params }: PageProps) {
+export default async function ClipPage({ params, searchParams }: PageProps) {
     const clip = await getClip((await params).id);
     if (!clip) notFound();
+    const start = readPlayerStart(await searchParams);
 
     const artists = clip.tags.filter(t => t.type === 'artist' && t.name !== 'artist_unknown');
     const series = clip.tags.filter(t => t.type === 'copyright');
     const relatedTag = artists[0]?.name ?? series[0]?.name;
     const related = relatedTag
-        ? (await getClips(`${relatedTag} order:score`, 1, 7, 3600).catch(() => [])).filter(c => c.id !== clip.id).slice(0, 6)
+        ? (await getClips(`${relatedTag} order:score`, 1, 12, 3600).catch(() => [])).filter(c => c.id !== clip.id && !clip.versions.some(v => v.id === c.id)).slice(0, 6)
         : [];
 
     // L'image du lecteur est attendue, celles des clips liés se préparent pendant ce temps.
-    await prepareFrames([clip.frame, ...related.map(c => c.frame)], 1);
+    await prepareFrames([clip.frame, ...clip.versions.map(v => v.frame), ...related.map(c => c.frame)], 1);
 
     const posterUrl = clip.poster
         ? (clip.poster.startsWith('http') ? clip.poster : `https://sakugaa.com${clip.poster}`)
@@ -105,7 +110,7 @@ export default async function ClipPage({ params }: PageProps) {
                     <div className="lg:col-span-2 space-y-8 min-w-0">
                         <div className="rounded-2xl overflow-hidden bg-black border border-border">
                                 {clip.isVideo ? (
-                                    <ClipPlayer src={clip.videoSrc} poster={clip.frame || clip.poster} width={clip.width} height={clip.height} title={clipLabel(clip)} />
+                                    <ClipPlayer key={clip.id} clipId={clip.id} start={start} src={clip.videoSrc} poster={clip.frame || clip.poster} width={clip.width} height={clip.height} title={clipLabel(clip)} />
                                 ) : (
                                     <ClipImageViewer src={clip.imageSrc} fullSrc={imageUrl(clip.fileUrl) || clip.imageSrc} alt={clipLabel(clip)} width={clip.width} height={clip.height} />
                                 )}
@@ -132,27 +137,10 @@ export default async function ClipPage({ params }: PageProps) {
                             <DownloadButton fileUrl={clip.fileUrl} clipId={clip.id} fileSize={clip.fileSize} ext={clip.ext} />
                         </div>
 
-                        <section>
-                            <h2 className="flex items-center gap-2 text-lg font-bold text-foreground mb-4">
-                                <Tag size={18} className="text-muted-foreground" aria-hidden="true" />
-                                Tags
-                            </h2>
-                            <div className="flex flex-wrap gap-2">
-                                {clip.tags.map(({ name, type }) => (
-                                    <Link
-                                        key={name}
-                                        href={`/animations?${new URLSearchParams({ search: name })}`}
-                                        prefetch={false}
-                                        className={`btn-smooth px-3.5 py-1.5 border rounded-full text-sm font-medium hover:border-white/35 hover:text-foreground ${
-                                            type === 'artist' || type === 'copyright'
-                                                ? 'bg-surface-muted border-white/15 text-foreground'
-                                                : 'bg-card border-border text-muted-foreground'
-                                        }`}
-                                    >
-                                        {name.replace(/_/g, ' ')}
-                                    </Link>
-                                ))}
-                            </div>
+                        {clip.versions.length > 0 && <ClipVersions versions={clip.versions} currentId={clip.id} />}
+
+                        <section aria-label="Tags">
+                            <ClipTags tags={clip.tags} />
                         </section>
                     </div>
 

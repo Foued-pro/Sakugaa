@@ -15,6 +15,8 @@ export interface SakugabooruPost {
     rating: 's' | 'q' | 'e';
     width: number;
     height: number;
+    parent_id?: number | null;
+    has_children?: boolean;
 }
 
 export type TagType = 'general' | 'artist' | 'copyright' | 'terminology' | 'meta' | string;
@@ -46,6 +48,14 @@ export interface ClipDetail extends ClipCardData {
     fileUrl: string;
     imageSrc: string;
     rating: SakugabooruPost['rating'];
+    /** Autres versions du même plan : animation terminée, dessins, storyboard… */
+    versions: ClipVersion[];
+}
+
+export interface ClipVersion extends ClipCardData {
+    /** Étape de fabrication, ou null pour l'animation terminée. */
+    stage: string | null;
+    imageSrc: string;
 }
 
 export interface ArtistTag {

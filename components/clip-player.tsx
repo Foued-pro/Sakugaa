@@ -1,35 +1,51 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize, Minimize, Pause, Play, Repeat, Share2, Check, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HoldButton } from "@/components/hold-button";
+import { playerLink, type PlayerStart } from "@/lib/player-link";
 import { DEFAULT_FRAME_DURATION, refineFrameDuration } from "@/lib/frame-rate";
 
 const SPEEDS = [1, 0.5, 0.25, 0.1];
 const SAMPLES = 48;
+/** Passage proposé au départ : au moins une seconde, et assez large pour saisir les poignées. */
+const loopLength = (total: number) => Math.max(1, total * 0.1);
+
+/** Les raccourcis clavier ne pilotent qu'un lecteur à la fois : le dernier touché. */
+let keyboardOwner: HTMLElement | null = null;
 
 const iconButton = "btn-smooth w-10 h-10 shrink-0 flex items-center justify-center rounded-full text-foreground hover:bg-white/10 touch-manipulation select-none";
 
 interface ClipPlayerProps {
+    clipId: number;
     src: string;
     poster: string;
     width: number;
     height: number;
     title: string;
+    start?: PlayerStart;
 }
+
+type Region = { from: number; to: number };
 
 /**
  * Lecteur pensé pour étudier l'animation : image par image, ralenti et barre de
  * temps précise. La cadence est mesurée pendant la lecture, car le fichier vient
  * d'un autre site et ne peut pas être analysé ici.
  */
-export function ClipPlayer({ src, poster, width, height, title }: ClipPlayerProps) {
+export function ClipPlayer({ clipId, src, poster, width, height, title, start }: ClipPlayerProps) {
     const boxRef = useRef<HTMLDivElement>(null);
     const videoRef = useRef<HTMLVideoElement>(null);
     const sliderRef = useRef<HTMLInputElement>(null);
     const counterRef = useRef<HTMLSpanElement>(null);
+    const regionRef = useRef<HTMLDivElement>(null);
+    const loopStartRef = useRef<HTMLInputElement>(null);
+    const loopEndRef = useRef<HTMLInputElement>(null);
 
-    const duration = useRef(DEFAULT_FRAME_DURATION);
+    const duration = useRef(start?.fps ? 1 / start.fps : DEFAULT_FRAME_DURATION);
+    /** Passage répété : milieu de sa première et de sa dernière image. */
+    const loop = useRef<Region | null>(start?.loop ?? null);
+    const startTime = start?.time;
     /** Début de l'image affichée. */
     const shown = useRef(0);
     /** Milieu de l'image visée en pause : viser le milieu évite de tomber sur la voisine. */
@@ -38,7 +54,9 @@ export function ClipPlayer({ src, poster, width, height, title }: ClipPlayerProp
     const resume = useRef(false);
 
     const [failed, setFailed] = useState(false);
-    const [playing, setPlaying] = useState(true);
+    const [playing, setPlaying] = useState(startTime === undefined);
+    const [looping, setLooping] = useState(Boolean(start?.loop));
+    const [copied, setCopied] = useState(false);
     const [muted, setMuted] = useState(true);
     const [speed, setSpeed] = useState(1);
     const [fullscreen, setFullscreen] = useState(false);
@@ -54,6 +72,15 @@ export function ClipPlayer({ src, poster, width, height, title }: ClipPlayerProp
         slider.style.setProperty('--played', `${total > 1 ? ((frame - 1) / (total - 1)) * 100 : 0}%`);
         slider.setAttribute('aria-valuetext', `Frame ${frame} of ${total}`);
         if (counterRef.current) counterRef.current.textContent = `${frame} / ${total}`;
+
+        const region = loop.current;
+        if (!region || !regionRef.current || !loopStartRef.current || !loopEndRef.current) return;
+        const toFrame = (value: number) => Math.min(total, Math.floor(value / duration.current) + 1);
+        for (const [input, value, name] of [[loopStartRef.current, region.from, '--from'], [loopEndRef.current, region.to, '--to']] as const) {
+            input.max = String(total);
+            input.value = String(toFrame(value));
+            regionRef.current.style.setProperty(name, String(total > 1 ? (toFrame(value) - 1) / (total - 1) : 0));
+        }
     }, []);
 
     const seek = useCallback((time: number) => {
@@ -101,6 +128,21 @@ export function ClipPlayer({ src, poster, width, height, title }: ClipPlayerProp
         // Ces événements ont pu survenir avant que React ne prenne la main sur la page.
         if (video.error) setFailed(true);
 
+        let loopTimer: ReturnType<typeof setTimeout> | undefined;
+        const backToLoop = () => {
+            if (loop.current && !video.paused && !video.seeking) video.currentTime = loop.current.from;
+        };
+        const followLoop = (time: number) => {
+            const region = loop.current;
+            if (!region || video.seeking) return;
+            clearTimeout(loopTimer);
+            const length = duration.current;
+            const remaining = region.to + length * 0.3 - time;
+            if (video.currentTime < region.from - length || remaining <= 0) backToLoop();
+            // Retour programmé à l'avance : il tombe juste même si l'affichage saute des images.
+            else loopTimer = setTimeout(backToLoop, (remaining * 1000) / video.playbackRate);
+        };
+
         const gaps: number[] = [];
         let previous: number | null = null;
         let frameRequest = 0;
@@ -119,6 +161,7 @@ export function ClipPlayer({ src, poster, width, height, title }: ClipPlayerProp
             shown.current = mediaTime;
             if (!video.paused) {
                 paint(mediaTime);
+                followLoop(mediaTime);
             } else if (!video.seeking && queued.current === null) {
                 // Recale la visée sur l'image réellement affichée, sauf si elle est tenue plus longtemps.
                 const middle = mediaTime + duration.current / 2;
@@ -128,8 +171,11 @@ export function ClipPlayer({ src, poster, width, height, title }: ClipPlayerProp
         };
         const onTime = () => {
             if (precise && shown.current) return;
-            if (!video.paused) shown.current = Math.floor(video.currentTime / duration.current) * duration.current;
-            paint(shown.current);
+            if (!video.paused) {
+                shown.current = Math.floor(video.currentTime / duration.current) * duration.current;
+                followLoop(shown.current);
+            }
+            paint(target.current === null ? shown.current : target.current - duration.current / 2);
         };
         const onPlay = () => {
             target.current = null;
@@ -154,9 +200,12 @@ export function ClipPlayer({ src, poster, width, height, title }: ClipPlayerProp
         document.addEventListener('fullscreenchange', onFullscreen);
         if (precise) frameRequest = video.requestVideoFrameCallback(onFrame);
         // Lecture automatique refusée (économie d'énergie) : le bouton lecture prend le relais.
-        video.play().catch(() => setPlaying(!video.paused));
+        if (startTime === undefined) video.play().catch(() => setPlaying(!video.paused));
+        else if (video.readyState >= 1) seek(startTime);
+        else video.addEventListener('loadedmetadata', () => seek(startTime), { once: true });
 
         return () => {
+            clearTimeout(loopTimer);
             video.removeEventListener('play', onPlay);
             video.removeEventListener('pause', onPause);
             video.removeEventListener('seeked', onSeeked);
@@ -165,14 +214,78 @@ export function ClipPlayer({ src, poster, width, height, title }: ClipPlayerProp
             document.removeEventListener('fullscreenchange', onFullscreen);
             if (precise) video.cancelVideoFrameCallback(frameRequest);
         };
-    }, [paint]);
+    }, [paint, seek, startTime]);
+
+    // Les poignées viennent d'apparaître : on les place.
+    useEffect(() => { if (looping) paint(shown.current); }, [looping, paint]);
 
     useEffect(() => {
         if (videoRef.current) videoRef.current.playbackRate = speed;
     }, [speed]);
 
+    const currentTime = () => target.current ?? shown.current + duration.current / 2;
+
+    const toggleLoop = () => {
+        const video = videoRef.current;
+        if (!video || !Number.isFinite(video.duration)) return;
+        if (loop.current) {
+            loop.current = null;
+            setLooping(false);
+            return;
+        }
+        const last = video.duration - duration.current / 2;
+        const length = loopLength(video.duration);
+        const from = Math.max(duration.current / 2, Math.min(currentTime(), last - length));
+        loop.current = { from, to: Math.min(from + length, last) };
+        setLooping(true);
+        video.play().catch(() => undefined);
+    };
+
+    const moveLoop = (edge: keyof Region, frame: number) => {
+        const region = loop.current;
+        if (!region) return;
+        const time = (frame - 0.5) * duration.current;
+        const value = edge === 'from' ? Math.min(time, region.to - duration.current) : Math.max(time, region.from + duration.current);
+        loop.current = { ...region, [edge]: value };
+        videoRef.current?.pause();
+        seek(value);
+    };
+
+    const share = async () => {
+        const paused = videoRef.current?.paused;
+        const url = new URL(playerLink(clipId, {
+            ...((paused || !loop.current) && { time: currentTime() }),
+            ...(loop.current && { loop: loop.current }),
+            ...(Math.abs(duration.current - DEFAULT_FRAME_DURATION) > 0.0001 && { fps: 1 / duration.current }),
+        }), window.location.origin).href;
+        if (window.matchMedia('(pointer: coarse)').matches && navigator.share) {
+            await navigator.share({ title, url }).catch(() => undefined);
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(url);
+            setCopied(true);
+        } catch {
+            window.prompt('Copy this link', url);
+        }
+    };
+
+    useEffect(() => {
+        if (!copied) return;
+        const timer = setTimeout(() => setCopied(false), 1800);
+        return () => clearTimeout(timer);
+    }, [copied]);
+
+    useEffect(() => {
+        const box = boxRef.current;
+        const previous = keyboardOwner;
+        keyboardOwner = box;
+        return () => { if (keyboardOwner === box) keyboardOwner = previous?.isConnected ? previous : null; };
+    }, []);
+
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
+            if (keyboardOwner !== boxRef.current && keyboardOwner?.isConnected) return;
             if (event.ctrlKey || event.metaKey || event.altKey) return;
             const element = event.target as HTMLElement;
             if (element.matches('input:not([type=range]), textarea, select, [contenteditable]')) return;
@@ -201,12 +314,12 @@ export function ClipPlayer({ src, poster, width, height, title }: ClipPlayerProp
     }
 
     return (
-        <div ref={boxRef} className={`flex flex-col bg-black ${fullscreen ? 'h-full' : ''}`}>
+        <div ref={boxRef} onPointerDown={event => { keyboardOwner = event.currentTarget; }} className={`@container flex flex-col bg-black ${fullscreen ? 'h-full' : ''}`}>
             <video
                 ref={videoRef}
                 src={src}
                 poster={poster}
-                autoPlay
+                autoPlay={startTime === undefined}
                 muted={muted}
                 loop
                 playsInline
@@ -219,26 +332,44 @@ export function ClipPlayer({ src, poster, width, height, title }: ClipPlayerProp
             />
 
             <div className="shrink-0 bg-card border-t border-border px-3 sm:px-4 pt-3 pb-3">
-                <input
-                    ref={sliderRef}
-                    type="range"
-                    min={1}
-                    max={1}
-                    step={1}
-                    defaultValue={1}
-                    aria-label="Frame"
-                    className="frame-slider"
-                    onPointerDown={() => {
-                        resume.current = !videoRef.current?.paused;
-                        videoRef.current?.pause();
-                    }}
-                    onPointerUp={() => { if (resume.current) videoRef.current?.play().catch(() => undefined); resume.current = false; }}
-                    onPointerCancel={() => { resume.current = false; }}
-                    onChange={event => {
-                        videoRef.current?.pause();
-                        seek((Number(event.target.value) - 0.5) * duration.current);
-                    }}
-                />
+                <div className="relative">
+                    <input
+                        ref={sliderRef}
+                        type="range"
+                        min={1}
+                        max={1}
+                        step={1}
+                        defaultValue={1}
+                        aria-label="Frame"
+                        className="frame-slider"
+                        onPointerDown={() => {
+                            resume.current = !videoRef.current?.paused;
+                            videoRef.current?.pause();
+                        }}
+                        onPointerUp={() => { if (resume.current) videoRef.current?.play().catch(() => undefined); resume.current = false; }}
+                        onPointerCancel={() => { resume.current = false; }}
+                        onChange={event => {
+                            videoRef.current?.pause();
+                            seek((Number(event.target.value) - 0.5) * duration.current);
+                        }}
+                    />
+                    {looping && (
+                        <div ref={regionRef} className="loop-region">
+                            {(['from', 'to'] as const).map(edge => (
+                                <input
+                                    key={edge}
+                                    ref={edge === 'from' ? loopStartRef : loopEndRef}
+                                    type="range"
+                                    min={1}
+                                    defaultValue={1}
+                                    aria-label={edge === 'from' ? 'Loop start' : 'Loop end'}
+                                    onChange={event => moveLoop(edge, Number(event.target.value))}
+                                    onPointerUp={() => videoRef.current?.play().catch(() => undefined)}
+                                />
+                            ))}
+                        </div>
+                    )}
+                </div>
 
                 <div className="flex flex-wrap items-center gap-x-1 gap-y-2 mt-2">
                     <HoldButton className={iconButton} onStep={repeated => step(-1, repeated)} aria-label="Previous frame" title="Previous frame (←)">
@@ -252,26 +383,44 @@ export function ClipPlayer({ src, poster, width, height, title }: ClipPlayerProp
                     </HoldButton>
 
                     <p className="ml-2 text-sm text-muted-foreground whitespace-nowrap">
-                        <span className="hidden sm:inline">Frame </span><span ref={counterRef} className="tabular-nums text-foreground">1</span>
+                        <span className="hidden @2xl:inline">Frame </span><span ref={counterRef} className="tabular-nums text-foreground">1</span>
                     </p>
 
-                    <div role="group" aria-label="Playback speed" className="order-last sm:order-none w-full sm:w-auto sm:ml-auto flex p-1 rounded-full bg-surface-muted border border-border">
-                        {SPEEDS.map(value => (
-                            <button
-                                key={value}
-                                type="button"
-                                aria-pressed={speed === value}
-                                onClick={() => setSpeed(value)}
-                                className={`flex-1 sm:flex-none px-3 py-1.5 rounded-full text-xs font-semibold tabular-nums touch-manipulation transition-colors duration-200 ${
-                                    speed === value ? 'bg-white/15 text-foreground' : 'text-muted-foreground hover:text-foreground'
-                                }`}
-                            >
-                                {value}×
-                            </button>
-                        ))}
+                    <div className="order-last @2xl:order-none w-full @2xl:w-auto @2xl:ml-auto flex items-center gap-1">
+                        <div role="group" aria-label="Playback speed" className="flex-1 flex p-1 rounded-full bg-surface-muted border border-border">
+                            {SPEEDS.map(value => (
+                                <button
+                                    key={value}
+                                    type="button"
+                                    aria-pressed={speed === value}
+                                    onClick={() => setSpeed(value)}
+                                    className={`flex-1 @2xl:flex-none px-2 @2xl:px-3 py-1.5 rounded-full text-xs font-semibold tabular-nums touch-manipulation transition-colors duration-200 ${
+                                        speed === value ? 'bg-white/15 text-foreground' : 'text-muted-foreground hover:text-foreground'
+                                    }`}
+                                >
+                                    {value}×
+                                </button>
+                            ))}
+                        </div>
+                        <button
+                            type="button"
+                            className={`${iconButton} ${looping ? 'bg-white/15' : ''}`}
+                            onClick={toggleLoop}
+                            aria-pressed={looping}
+                            aria-label="Loop a section"
+                            title={looping ? 'Stop looping' : 'Loop a section'}
+                        >
+                            <Repeat size={18} aria-hidden="true" />
+                        </button>
+                        <button type="button" className={`${iconButton} relative`} onClick={share} aria-label="Share this frame" title={looping ? 'Share this loop' : 'Share this frame'}>
+                            {copied ? <Check size={18} aria-hidden="true" /> : <Share2 size={18} aria-hidden="true" />}
+                            <span role="status" className={copied ? 'absolute bottom-full right-0 mb-2 px-3 py-1.5 rounded-full bg-foreground text-background text-xs font-semibold whitespace-nowrap' : 'sr-only'}>
+                                {copied && 'Link copied'}
+                            </span>
+                        </button>
                     </div>
 
-                    <button type="button" className={`${iconButton} ml-auto sm:ml-1`} onClick={() => setMuted(!muted)} aria-label={muted ? 'Turn sound on' : 'Mute'}>
+                    <button type="button" className={`${iconButton} ml-auto @2xl:ml-0`} onClick={() => setMuted(!muted)} aria-label={muted ? 'Turn sound on' : 'Mute'}>
                         {muted ? <VolumeX size={18} aria-hidden="true" /> : <Volume2 size={18} aria-hidden="true" />}
                     </button>
                     <button type="button" className={iconButton} onClick={toggleFullscreen} aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title="Full screen (f)">
