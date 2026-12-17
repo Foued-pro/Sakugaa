@@ -3,30 +3,12 @@
 import { Columns2, X } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { ClipImage } from "@/components/clip-image";
-import { ClipPlayer } from "@/components/clip-player";
+import { ClipCompare } from "@/components/clip-compare";
+import { Thumbnail, thumbnailClass } from "@/components/clip-thumbnail";
 import { LinkPending } from "@/components/link-pending";
 import type { ClipVersion } from "@/app/type/sakugabooru";
 
 const pill = "btn-smooth inline-flex items-center justify-center gap-2 h-10 shrink-0 rounded-full border border-border bg-surface-muted text-sm font-semibold text-foreground hover:border-white/35";
-
-/** Légende courte : l'étape pour un dessin, l'animateur pour une animation terminée. */
-const caption = (version: ClipVersion) => version.stage ?? (version.animators || 'Finished animation');
-
-function Thumbnail({ version, current }: { version: ClipVersion; current: boolean }) {
-    return (
-        <>
-            <span className={`absolute inset-0 ${version.explicit && !current ? 'blur-xl scale-110' : ''}`}>
-                <ClipImage frame={version.frame} poster={version.poster} alt="" />
-            </span>
-            <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
-            <span className="absolute inset-x-3 bottom-2.5 text-left text-xs font-semibold text-white truncate">{caption(version)}</span>
-        </>
-    );
-}
-
-const thumbnail = (current: boolean) =>
-    `relative block aspect-video shrink-0 overflow-hidden rounded-xl border bg-card transition-colors duration-200 ${current ? 'border-white' : 'border-border hover:border-white/40'}`;
 
 function Group({ title, versions, currentId, className = '' }: { title: string; versions: ClipVersion[]; currentId: number; className?: string }) {
     return (
@@ -39,7 +21,7 @@ function Group({ title, versions, currentId, className = '' }: { title: string; 
                     const current = version.id === currentId;
                     return (
                         <li key={version.id} className="shrink-0 w-44 sm:w-52">
-                            <Link href={`/clips/${version.id}`} prefetch={false} aria-current={current ? 'page' : undefined} className={thumbnail(current)}>
+                            <Link href={`/clips/${version.id}`} prefetch={false} aria-current={current ? 'page' : undefined} className={thumbnailClass(current)}>
                                 <Thumbnail version={version} current={current} />
                                 {current && <span className="absolute top-2 left-2 rounded-full bg-foreground text-background px-2 py-0.5 text-[11px] font-bold">Watching</span>}
                                 <LinkPending />
@@ -49,38 +31,6 @@ function Group({ title, versions, currentId, className = '' }: { title: string; 
                 })}
             </ul>
         </div>
-    );
-}
-
-function Side({ title, versions, initial }: { title: string; versions: ClipVersion[]; initial: ClipVersion }) {
-    const [selected, setSelected] = useState(initial);
-    return (
-        <section className="min-w-0">
-            <h3 className="flex items-baseline gap-2 mb-3 font-bold text-foreground">
-                <span className="shrink-0">{title}</span>
-                <span className="min-w-0 text-sm font-normal text-muted-foreground truncate">{caption(selected) !== title && caption(selected)}</span>
-            </h3>
-            <div className="rounded-2xl overflow-hidden bg-black border border-border">
-                {selected.isVideo ? (
-                    <ClipPlayer key={selected.id} clipId={selected.id} src={selected.videoSrc} poster={selected.frame || selected.poster} width={16} height={9} title={`${selected.title}, ${caption(selected)}`} />
-                ) : (
-                    <a href={selected.imageSrc} target="_blank" rel="noopener noreferrer" title="Open the full image">
-                        <img src={selected.imageSrc} alt={`${selected.title}, ${caption(selected)}`} className="block w-full aspect-video object-contain" />
-                    </a>
-                )}
-            </div>
-            {versions.length > 1 && (
-                <ul className="flex gap-2 overflow-x-auto mt-3 pb-2">
-                    {versions.map(version => (
-                        <li key={version.id} className="shrink-0 w-32">
-                            <button type="button" aria-pressed={version.id === selected.id} onClick={() => setSelected(version)} className={`w-full ${thumbnail(version.id === selected.id)}`}>
-                                <Thumbnail version={version} current={version.id === selected.id} />
-                            </button>
-                        </li>
-                    ))}
-                </ul>
-            )}
-        </section>
     );
 }
 
@@ -107,13 +57,6 @@ export function ClipVersions({ versions, currentId }: { versions: ClipVersion[];
         setComparing(true);
         dialogRef.current?.showModal();
     };
-    const restart = () => {
-        dialogRef.current?.querySelectorAll('video').forEach(video => {
-            video.currentTime = 0;
-            video.play().catch(() => undefined);
-        });
-    };
-
     return (
         <section aria-labelledby="versions-title">
             <div className="flex items-center justify-between gap-4 mb-4">
@@ -146,17 +89,14 @@ export function ClipVersions({ versions, currentId }: { versions: ClipVersion[];
                     <div className="max-w-[2100px] min-h-full mx-auto flex flex-col">
                         <div className="flex items-center justify-between gap-3 mb-6">
                             <p className="min-w-0 text-lg sm:text-xl font-bold truncate">{current.title}</p>
-                            <div className="flex items-center gap-2 shrink-0">
-                                <button type="button" onClick={restart} className={`${pill} px-4`}>Restart</button>
-                                <button type="button" onClick={() => dialogRef.current?.close()} aria-label="Close" className={`${pill} w-10`}>
-                                    <X size={18} aria-hidden="true" />
-                                </button>
-                            </div>
+                            <button type="button" onClick={() => dialogRef.current?.close()} aria-label="Close" className={`${pill} w-10`}>
+                                <X size={18} aria-hidden="true" />
+                            </button>
                         </div>
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 my-auto">
-                            <Side title={mixed ? 'Finished animation' : 'This clip'} versions={left} initial={pick(left)} />
-                            <Side title={mixed ? 'Drawings' : 'Other version'} versions={right} initial={pick(right)} />
-                        </div>
+                        <ClipCompare
+                            left={{ title: mixed ? 'Finished animation' : 'This clip', versions: left, initial: pick(left) }}
+                            right={{ title: mixed ? 'Drawings' : 'Other version', versions: right, initial: pick(right) }}
+                        />
                     </div>
                 )}
             </dialog>

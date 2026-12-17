@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Maximize, Minimize, Pause, Play, Repeat, Share2, Check, Volume2, VolumeX } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { HoldButton } from "@/components/hold-button";
 import { playerLink, type PlayerStart } from "@/lib/player-link";
 import { DEFAULT_FRAME_DURATION, refineFrameDuration } from "@/lib/frame-rate";
@@ -14,9 +14,21 @@ const loopLength = (total: number) => Math.max(1, total * 0.1);
 /** Les raccourcis clavier ne pilotent qu'un lecteur à la fois : le dernier touché. */
 let keyboardOwner: HTMLElement | null = null;
 
-const iconButton = "btn-smooth w-10 h-10 shrink-0 flex items-center justify-center rounded-full text-foreground hover:bg-white/10 touch-manipulation select-none";
+export const iconButton = "btn-smooth w-10 h-10 shrink-0 flex items-center justify-center rounded-full text-foreground hover:bg-white/10 touch-manipulation select-none";
+
+/** Commandes données à la vue côte à côte. */
+export interface ClipPlayerHandle {
+    video: HTMLVideoElement;
+    /** Milieu de l'image affichée, en secondes. */
+    time(): number;
+    seek(time: number): void;
+    step(direction: 1 | -1): void;
+    canStep(direction: 1 | -1): boolean;
+    setSpeed(speed: number): void;
+}
 
 interface ClipPlayerProps {
+    ref?: Ref<ClipPlayerHandle>;
     clipId: number;
     src: string;
     poster: string;
@@ -28,12 +40,32 @@ interface ClipPlayerProps {
 
 type Region = { from: number; to: number };
 
+export function SpeedPicker({ speed, onChange, className = '' }: { speed: number; onChange: (speed: number) => void; className?: string }) {
+    return (
+        <div role="group" aria-label="Playback speed" className={`flex p-1 rounded-full bg-surface-muted border border-border ${className}`}>
+            {SPEEDS.map(value => (
+                <button
+                    key={value}
+                    type="button"
+                    aria-pressed={speed === value}
+                    onClick={() => onChange(value)}
+                    className={`flex-1 px-2 @2xl:px-3 py-1.5 rounded-full text-xs font-semibold tabular-nums touch-manipulation transition-colors duration-200 ${
+                        speed === value ? 'bg-white/15 text-foreground' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                >
+                    {value}×
+                </button>
+            ))}
+        </div>
+    );
+}
+
 /**
  * Lecteur pensé pour étudier l'animation : image par image, ralenti et barre de
  * temps précise. La cadence est mesurée pendant la lecture, car le fichier vient
  * d'un autre site et ne peut pas être analysé ici.
  */
-export function ClipPlayer({ clipId, src, poster, width, height, title, start }: ClipPlayerProps) {
+export function ClipPlayer({ ref, clipId, src, poster, width, height, title, start }: ClipPlayerProps) {
     const boxRef = useRef<HTMLDivElement>(null);
     const videoRef = useRef<HTMLVideoElement>(null);
     const sliderRef = useRef<HTMLInputElement>(null);
@@ -223,7 +255,19 @@ export function ClipPlayer({ clipId, src, poster, width, height, title, start }:
         if (videoRef.current) videoRef.current.playbackRate = speed;
     }, [speed]);
 
-    const currentTime = () => target.current ?? shown.current + duration.current / 2;
+    const currentTime = useCallback(() => target.current ?? shown.current + duration.current / 2, []);
+
+    useImperativeHandle(ref, () => ({
+        video: videoRef.current!,
+        time: currentTime,
+        seek,
+        step,
+        canStep(direction) {
+            const next = currentTime() + direction * duration.current;
+            return next > 0 && next < (videoRef.current?.duration ?? 0);
+        },
+        setSpeed,
+    }), [currentTime, seek, step]);
 
     const toggleLoop = () => {
         const video = videoRef.current;
@@ -387,21 +431,7 @@ export function ClipPlayer({ clipId, src, poster, width, height, title, start }:
                     </p>
 
                     <div className="order-last @2xl:order-none w-full @2xl:w-auto @2xl:ml-auto flex items-center gap-1">
-                        <div role="group" aria-label="Playback speed" className="flex-1 flex p-1 rounded-full bg-surface-muted border border-border">
-                            {SPEEDS.map(value => (
-                                <button
-                                    key={value}
-                                    type="button"
-                                    aria-pressed={speed === value}
-                                    onClick={() => setSpeed(value)}
-                                    className={`flex-1 @2xl:flex-none px-2 @2xl:px-3 py-1.5 rounded-full text-xs font-semibold tabular-nums touch-manipulation transition-colors duration-200 ${
-                                        speed === value ? 'bg-white/15 text-foreground' : 'text-muted-foreground hover:text-foreground'
-                                    }`}
-                                >
-                                    {value}×
-                                </button>
-                            ))}
-                        </div>
+                        <SpeedPicker speed={speed} onChange={setSpeed} className="flex-1" />
                         <button
                             type="button"
                             className={`${iconButton} ${looping ? 'bg-white/15' : ''}`}
