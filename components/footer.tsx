@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CookieSettingsButton } from "@/components/analytics-consent";
-import { Github, Linkedin, Mail } from "lucide-react";
+import { Github } from "lucide-react";
 
 export function Footer() {
     return (
@@ -14,6 +14,15 @@ export function Footer() {
                             A platform dedicated to the art of Japanese animation.
                             Discover, share, and celebrate the best moments of sakuga.
                         </p>
+                        <a
+                            href="https://github.com/foufouadi/"
+                            aria-label="GitHub"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="group mt-6 flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card transition-colors hover:border-[#c4b5fd] hover:bg-[#c4b5fd]/10"
+                        >
+                            <Github className="h-5 w-5 text-muted-foreground group-hover:text-[#8b5cf6]" />
+                        </a>
                     </div>
 
                     <div>
@@ -26,34 +35,13 @@ export function Footer() {
                     </div>
 
                     <div>
-                        <h3 className="font-semibold text-foreground">Connect</h3>
-                        <div className="mt-4 flex gap-4">
-                            <a
-                                href="https://www.linkedin.com/in/foued-attar/"
-                                aria-label="LinkedIn"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="group flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card transition-colors hover:border-[#c4b5fd] hover:bg-[#c4b5fd]/10"
-                            >
-                                <Linkedin className="h-5 w-5 text-muted-foreground group-hover:text-[#c4b5fd]" />
-                            </a>
-                            <a
-                                href="https://github.com/foufouadi/"
-                                aria-label="GitHub"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="group flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card transition-colors hover:border-[#c4b5fd] hover:bg-[#c4b5fd]/10"
-                            >
-                                <Github className="h-5 w-5 text-muted-foreground group-hover:text-[#c4b5fd]" />
-                            </a>
-                            <a
-                                href="mailto:contact@fouedattar.com"
-                                aria-label="Email"
-                                className="group flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card transition-colors hover:border-[#c4b5fd] hover:bg-[#c4b5fd]/10"
-                            >
-                                <Mail className="h-5 w-5 text-muted-foreground group-hover:text-[#c4b5fd]" />
-                            </a>
-                        </div>
+                        <h3 className="font-semibold text-foreground">Information</h3>
+                        <ul className="mt-4 space-y-3 text-sm text-muted-foreground">
+                            <li><Link href="/about" className="hover:text-[#8b5cf6] transition-colors">About</Link></li>
+                            <li><Link href="/contact" className="hover:text-[#8b5cf6] transition-colors">Contact</Link></li>
+                            <li><Link href="/privacy" className="hover:text-[#8b5cf6] transition-colors">Privacy Policy</Link></li>
+                            <li><Link href="/legal" className="hover:text-[#8b5cf6] transition-colors">Legal Notice</Link></li>
+                        </ul>
                     </div>
                 </div>
 
@@ -62,16 +50,8 @@ export function Footer() {
                         © {new Date().getFullYear()} Sakugaa. All rights reserved.
                     </p>
                     <CookieSettingsButton />
-                    <p className="text-sm text-muted-foreground flex items-center gap-1">
-                        Designed & Developed by
-                        <a
-                            href="https://www.linkedin.com/in/foued-attar/"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-medium text-foreground hover:text-[#c4b5fd] transition-colors"
-                        >
-                            Foued Attar
-                        </a>
+                    <p className="text-sm text-muted-foreground">
+                        Designed & Developed by <span className="font-medium text-foreground">Foued Attar</span>
                     </p>
                 </div>
             </div>

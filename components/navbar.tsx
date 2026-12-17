@@ -73,15 +73,6 @@ export function Navbar() {
                         })}
                     </div>
 
-                    <div className="hidden items-center gap-3 md:flex">
-                        <Link href="/login" className="rounded-full px-6 py-3 text-base font-medium text-gray-600 hover:text-black hover:bg-gray-100 transition-colors">
-                            Log in
-                        </Link>
-                        <Link href="/login" className="rounded-full bg-[#1a1a1a] px-7 py-3 text-base font-medium text-white hover:bg-black transition-colors">
-                            Join Free
-                        </Link>
-                    </div>
-
                     <button
                         type="button"
                         className="md:hidden w-11 h-11 -mr-1 flex items-center justify-center rounded-full bg-gray-100 border border-gray-200 text-[#1a1a1a]"
@@ -97,7 +88,7 @@ export function Navbar() {
 
             {isOpen && (
                 <div id="mobile-menu" className="rise fixed top-0 left-0 right-0 z-50 md:hidden bg-white border-b border-gray-100 pt-24 pb-6 px-4">
-                    <div className="flex flex-col gap-1 mb-4">
+                    <div className="flex flex-col gap-1">
                         {navLinks.map((link) => (
                             <Link
                                 key={link.name}
@@ -112,14 +103,6 @@ export function Navbar() {
                                 <ArrowRight className="w-4 h-4 text-gray-400" aria-hidden="true" />
                             </Link>
                         ))}
-                    </div>
-                    <div className="flex flex-col gap-2 px-2 pt-4 border-t border-gray-100">
-                        <Link href="/login" onClick={close} className="w-full py-4 rounded-full bg-[#1a1a1a] text-white text-center text-base font-bold">
-                            Join Free
-                        </Link>
-                        <Link href="/login" onClick={close} className="w-full py-4 rounded-full border border-gray-200 text-[#1a1a1a] text-center text-base font-medium">
-                            Log in
-                        </Link>
                     </div>
                 </div>
             )}

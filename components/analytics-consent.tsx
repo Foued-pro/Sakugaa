@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import Script from "next/script";
 import { useSyncExternalStore } from "react";
 
@@ -95,7 +96,8 @@ gtag('config', '${GA_ID}');`}
                 <h2 className="font-semibold text-[#1a1a1a]">We value your privacy</h2>
                 <p className="mt-1 text-sm text-gray-600 leading-relaxed">
                     We use cookies to analyze our traffic and improve your experience.
-                    You can accept or decline them at any time.
+                    You can accept or decline them at any time.{" "}
+                    <Link href="/privacy" className="underline hover:text-[#1a1a1a]">Privacy policy</Link>
                 </p>
             </div>
             <div className="mt-4 flex gap-3 sm:mt-0 sm:shrink-0">

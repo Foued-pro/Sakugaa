@@ -64,7 +64,7 @@ export default function AboutPage() {
                         <p className="text-gray-500 leading-relaxed max-w-xl">
                             Sakugaa is a project by <span className="font-semibold text-[#1a1a1a]">Foued Attar</span> —
                             developer, anime enthusiast, and sakuga appreciator. Built with Next.js and
-                            deployed on Cloudflare Pages.
+                            deployed on Cloudflare.
                         </p>
                         <div className="flex gap-4 mt-6">
                             <Link
@@ -74,7 +74,7 @@ export default function AboutPage() {
                                 Explore Clips <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                             </Link>
                             <a
-                                href="https://github.com/Foued-pro/sakugaa"
+                                href="https://github.com/foufouadi/sakugaa"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="flex items-center gap-2 px-6 py-3 rounded-full border border-gray-200 text-sm font-medium text-gray-600 hover:border-gray-400 hover:text-[#1a1a1a] transition-all"
