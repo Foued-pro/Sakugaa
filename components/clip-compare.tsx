@@ -38,7 +38,11 @@ interface SideProps {
 /** Attend d'avoir de quoi lire : lancer un côté avant l'autre casserait le calage. */
 function ready(video: HTMLVideoElement): Promise<void> {
     if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) return Promise.resolve();
-    return new Promise(resolve => video.addEventListener('canplay', () => resolve(), { once: true }));
+    return new Promise(resolve => {
+        video.addEventListener('canplay', () => resolve(), { once: true });
+        // Safari sur iPhone peut attendre la lecture pour charger : on finit par lancer quand même.
+        setTimeout(resolve, 2500);
+    });
 }
 
 function Side({ title, versions, selected, onSelect, playerRef, searching, src, startTime, stacked, bare, clip }: SideProps) {

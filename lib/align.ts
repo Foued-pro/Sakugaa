@@ -51,7 +51,7 @@ const MAX_RECENT = 3;
 
 const breathe = () => new Promise(resolve => setTimeout(resolve));
 
-function once(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', signal: AbortSignal): Promise<void> {
+function once(video: HTMLVideoElement, event: 'loadedmetadata' | 'seeked', signal: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
         const finish = (error?: Error) => {
             clearTimeout(timer);
@@ -90,9 +90,13 @@ async function openVideo(src: string, signal: AbortSignal, report: Report): Prom
     video.muted = true;
     video.playsInline = true;
     video.preload = 'auto';
-    const loaded = once(video, 'loadeddata', signal);
+    const loaded = once(video, 'loadedmetadata', signal);
     video.src = URL.createObjectURL(new Blob(parts, { type: 'video/mp4' }));
+    video.load();
     await loaded.catch(error => { close(video); throw error; });
+    // Safari sur iPhone ne prépare les images qu'après un premier lancement.
+    await Promise.race([video.play().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 1000))]);
+    video.pause();
     return video;
 }
 
