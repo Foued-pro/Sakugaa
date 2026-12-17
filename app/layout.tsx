@@ -26,12 +26,12 @@ export const metadata: Metadata = {
         default: "Sakugaa",
         template: "%s | Sakugaa",
     },
-    description: "Explore thousands of curated anime sakuga clips, discover talented animators, and celebrate the art of animation. A modern interface for Sakugabooru.",
+    description: "Watch the best sakuga cuts from Sakugabooru frame by frame, slow them down, and see them next to their key animation.",
     keywords: ["sakuga", "anime", "animation", "sakugabooru", "animators", "clips", "japanese animation"],
     metadataBase: new URL("https://sakugaa.com"),
     openGraph: {
-        title: "Sakugaa: discover the finest animation moments",
-        description: "Explore thousands of curated anime sakuga clips and celebrate the art of animation.",
+        title: "Sakugaa: anime sakuga clips, frame by frame",
+        description: "Watch the best sakuga cuts from Sakugabooru frame by frame, slow them down, and see them next to their key animation.",
         url: "https://sakugaa.com",
         siteName: "Sakugaa",
         type: "website",
@@ -40,7 +40,7 @@ export const metadata: Metadata = {
     twitter: {
         card: "summary_large_image",
         title: "Sakugaa",
-        description: "The modern sakuga platform",
+        description: "Watch the best sakuga cuts from Sakugabooru frame by frame, slow them down, and see them next to their key animation.",
     },
     robots: {
         index: true,

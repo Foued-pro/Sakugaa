@@ -26,6 +26,10 @@ const nextConfig = {
     poweredByHeader: false,
     // Titre et aperçu toujours dans le <head> : la même page gardée sert aux visiteurs et aux robots.
     htmlLimitedBots: /.*/,
+    async redirects() {
+        // Adresse de l'ancien site, encore connue de Google.
+        return [{ source: '/login', destination: '/account', permanent: true }];
+    },
     async headers() {
         return [
             {

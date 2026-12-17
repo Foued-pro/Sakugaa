@@ -6,7 +6,8 @@ import { PendingLabel } from '@/components/link-pending';
 import { Pagination } from '@/components/pagination';
 import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
 import { TagSearch } from '@/components/tag-search';
-import { getClips, PAGE_SIZE, prettyTag } from '@/lib/sakuga';
+import { artistHref } from '@/lib/featured-artists';
+import { getClips, PAGE_SIZE, prettyTag, resolveArtist } from '@/lib/sakuga';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,12 +37,14 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
     const subject = tags.map(prettyTag).join(', ');
     const suffix = page > 1 ? `, page ${page}` : '';
     const canonicalTags = [...tags].sort();
+    // Un seul animateur : sa page est la version que Google doit retenir.
+    const artist = tags.length === 1 && page === 1 ? await resolveArtist(tags[0]!).catch(() => null) : null;
     return {
         title: (subject ? `${subject} sakuga clips` : 'Browse all sakuga clips') + suffix,
         description: subject
             ? `Watch the best ${subject} sakuga: animation cuts from Sakugabooru, with animator credits.`
             : 'Browse thousands of anime sakuga clips by animator, series or technique.',
-        alternates: { canonical: listHref(canonicalTags, page) },
+        alternates: { canonical: artist ? artistHref(artist.tag) : listHref(canonicalTags, page) },
         ...(tags.length > 1 || page > 1 ? { robots: { index: false, follow: true } } : {}),
     };
 }

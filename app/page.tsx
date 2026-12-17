@@ -19,10 +19,12 @@ const getTrending = cache(async () => {
 /** L'aperçu du lien montre le clip vedette. */
 export async function generateMetadata(): Promise<Metadata> {
     const image = (await getTrending().catch(() => null))?.clips[0]?.frame;
-    const title = 'Sakugaa: discover the finest animation moments';
-    const description = 'Explore thousands of curated anime sakuga clips and celebrate the art of animation.';
+    const title = 'Sakugaa: anime sakuga clips, frame by frame';
+    const description = 'Watch the best sakuga cuts from Sakugabooru frame by frame, slow them down, and see them next to their key animation.';
     const images = image ? { images: [{ url: image }] } : {};
     return {
+        title: { absolute: title },
+        description,
         alternates: { canonical: '/' },
         openGraph: { title, description, url: '/', siteName: 'Sakugaa', type: 'website', locale: 'en_US', ...images },
         twitter: { card: 'summary_large_image', title, description, ...images },
