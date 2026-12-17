@@ -29,7 +29,7 @@ function Side({ title, versions, selected, onSelect, playerRef }: SideProps) {
                 <span className="shrink-0">{title}</span>
                 <span className="min-w-0 text-sm font-normal text-muted-foreground truncate">{caption(selected) !== title && caption(selected)}</span>
             </h3>
-            <div className="rounded-2xl overflow-hidden bg-black border border-border">
+            <div className={`rounded-2xl overflow-hidden border border-border ${selected.isVideo ? 'bg-black' : ''}`}>
                 {selected.isVideo ? (
                     <ClipPlayer
                         key={selected.id}

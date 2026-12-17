@@ -83,7 +83,7 @@ export function ClipVersions({ versions, currentId }: { versions: ClipVersion[];
                 ref={dialogRef}
                 aria-label="Compare versions"
                 onClose={() => setComparing(false)}
-                className="fixed inset-0 m-0 w-full h-full max-w-none max-h-none overflow-y-auto bg-background text-foreground p-4 sm:p-6 lg:p-8"
+                className="fixed inset-0 m-0 w-full h-full max-w-none max-h-none overflow-y-auto bg-black/92 backdrop-blur-md text-foreground p-4 sm:p-6 lg:p-8"
             >
                 {comparing && (
                     <div className="max-w-[2100px] min-h-full mx-auto flex flex-col">
