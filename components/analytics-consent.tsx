@@ -92,8 +92,7 @@ gtag('config', '${GA_ID}');`}
     return (
         <section aria-label="Cookie consent" className="fixed bottom-4 inset-x-4 z-40 mx-auto max-w-2xl rounded-2xl border border-gray-200 bg-white p-5 shadow-xl sm:flex sm:items-center sm:gap-6">
             <p className="text-sm text-gray-600 leading-relaxed">
-                Can we use Google Analytics cookies to count visits and see which pages are popular?
-                The site works the same if you decline, and you can change your mind in the footer.
+                We use Google Analytics cookies to count visits. Is that OK?
             </p>
             <div className="mt-4 flex gap-3 sm:mt-0 sm:shrink-0">
                 <button type="button" onClick={() => saveConsent('denied')} className={button}>Decline</button>
