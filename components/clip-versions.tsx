@@ -61,7 +61,12 @@ export function ClipVersions({ versions, currentId }: { versions: ClipVersion[];
             dialogRef.current?.showModal();
         };
         window.addEventListener(OPEN_COMPARE, open);
-        return () => window.removeEventListener(OPEN_COMPARE, open);
+        // Lien direct vers la comparaison, depuis l'accueil.
+        const request = new URLSearchParams(window.location.search).has('compare') ? requestAnimationFrame(open) : 0;
+        return () => {
+            cancelAnimationFrame(request);
+            window.removeEventListener(OPEN_COMPARE, open);
+        };
     }, []);
 
     const current = versions.find(version => version.id === currentId);

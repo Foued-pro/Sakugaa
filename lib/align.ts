@@ -26,6 +26,23 @@ const MIN_OVERLAP = 8;
 const MIN_SCORE = 6;
 const MIN_LEAD = 2.5;
 
+export interface MatchProgress {
+    percent: number;
+    /** Images lues et à lire, des deux côtés. */
+    read: number;
+    total: number;
+    /** Vidéo qui vient d'avancer : 0 à gauche, 1 à droite. */
+    side: 0 | 1;
+    video?: HTMLVideoElement;
+}
+
+/** Part de chaque étape dans la barre de progression. */
+const LOADING = 30;
+const READING = 60;
+
+interface SideProgress { loaded: number; read: number; total: number }
+type Report = (change: Partial<SideProgress>, video?: HTMLVideoElement) => void;
+
 interface Samples { video: HTMLVideoElement; images: Float32Array[] }
 
 /** Derniers clips lus : changer de version d'un seul côté ne relit pas l'autre. */
@@ -53,18 +70,28 @@ function once(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', signal: A
 }
 
 /** Passe par notre serveur : le navigateur interdit de lire les images d'un autre site. */
-async function openVideo(src: string, signal: AbortSignal): Promise<HTMLVideoElement> {
+async function openVideo(src: string, signal: AbortSignal, report: Report): Promise<HTMLVideoElement> {
     const response = await fetch(`/api/download?${new URLSearchParams({ url: src })}`, { signal });
-    if (!response.ok || Number(response.headers.get('content-length')) > MAX_BYTES) {
+    const size = Number(response.headers.get('content-length'));
+    if (!response.ok || !response.body || size > MAX_BYTES) {
         await response.body?.cancel();
         throw new Error('Vidéo indisponible');
+    }
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    const reader = response.body.getReader();
+    for (let received = 0; ;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value);
+        received += value.byteLength;
+        if (size) report({ loaded: Math.min(1, received / size) });
     }
     const video = document.createElement('video');
     video.muted = true;
     video.playsInline = true;
     video.preload = 'auto';
     const loaded = once(video, 'loadeddata', signal);
-    video.src = URL.createObjectURL(new Blob([await response.arrayBuffer()], { type: 'video/mp4' }));
+    video.src = URL.createObjectURL(new Blob(parts, { type: 'video/mp4' }));
     await loaded.catch(error => { close(video); throw error; });
     return video;
 }
@@ -100,14 +127,22 @@ function createReader(video: HTMLVideoElement, signal: AbortSignal) {
     };
 }
 
-async function readSamples(src: string, signal: AbortSignal): Promise<Samples> {
+async function readSamples(src: string, signal: AbortSignal, report: Report): Promise<Samples> {
     const known = recent.get(src);
-    if (known) return known;
-    const video = await openVideo(src, signal);
+    if (known) {
+        report({ loaded: 1, read: known.images.length, total: known.images.length }, known.video);
+        return known;
+    }
+    const video = await openVideo(src, signal, report);
     try {
         const read = createReader(video, signal);
         const images: Float32Array[] = [];
-        for (let time = FRAME / 2; time < video.duration && images.length < MAX_SAMPLES; time += STEP) images.push(await read(time));
+        const total = Math.min(MAX_SAMPLES, Math.ceil((video.duration - FRAME / 2) / STEP));
+        report({ loaded: 1, total });
+        while (images.length < total) {
+            images.push(await read(FRAME / 2 + images.length * STEP));
+            report({ read: images.length }, video);
+        }
         const samples = { video, images };
         recent.set(src, samples);
         for (const [key, old] of recent) {
@@ -251,13 +286,27 @@ async function search(a: Float32Array[], b: Float32Array[], signal: AbortSignal)
 }
 
 /** Avance de « b » sur « a » en secondes, ou null si aucun calage n'est sûr. */
-export async function findOffset(srcA: string, srcB: string, signal: AbortSignal): Promise<number | null> {
-    const a = await readSamples(srcA, signal);
-    const b = await readSamples(srcB, signal);
+export async function findOffset(srcA: string, srcB: string, signal: AbortSignal, onProgress: (progress: MatchProgress) => void): Promise<number | null> {
+    const sides: [SideProgress, SideProgress] = [{ loaded: 0, read: 0, total: 0 }, { loaded: 0, read: 0, total: 0 }];
+    const reportFor = (side: 0 | 1): Report => (change, video) => {
+        Object.assign(sides[side], change);
+        const [left, right] = sides;
+        // Le total n'est connu qu'une fois les deux vidéos ouvertes.
+        const total = left.total && right.total ? left.total + right.total : 0;
+        const read = left.read + right.read;
+        const reading = sides.reduce((sum, item) => sum + (item.total ? item.read / item.total : 0), 0) / 2;
+        onProgress({
+            percent: ((left.loaded + right.loaded) / 2) * LOADING + reading * READING,
+            read, total, side, ...(video && { video }),
+        });
+    };
+    const [a, b] = await Promise.all([readSamples(srcA, signal, reportFor(0)), readSamples(srcB, signal, reportFor(1))]);
     if (Math.min(a.images.length, b.images.length) < MIN_OVERLAP) return null;
 
     const featuresA = await describeAll(a.images, 1, signal);
-    for (const zoom of ZOOMS) {
+    const total = a.images.length + b.images.length;
+    for (const [index, zoom] of ZOOMS.entries()) {
+        onProgress({ percent: LOADING + READING + (index / ZOOMS.length) * (100 - LOADING - READING), read: total, total, side: 0 });
         const featuresB = await describeAll(b.images, zoom, signal);
         const { shift, sure } = await search(featuresA, featuresB, signal);
         if (!sure) continue;

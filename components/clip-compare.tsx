@@ -1,11 +1,12 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw, WandSparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { ClipPlayer, iconButton, SpeedPicker, type ClipPlayerHandle } from "@/components/clip-player";
 import { HoldButton } from "@/components/hold-button";
 import { caption, Thumbnail, thumbnailClass } from "@/components/clip-thumbnail";
-import { findOffset } from "@/lib/align";
+import { MatchProgressPanel, showProgress } from "@/components/match-progress";
+import { findOffset, type MatchProgress } from "@/lib/align";
 import type { ClipVersion } from "@/app/type/sakugabooru";
 
 /** En pause sur la première image : c'est de là qu'on cale les deux côtés. */
@@ -89,6 +90,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
 
     /** Calage trouvé tout seul pour ces deux vidéos ; offset null quand rien n'est sûr. */
     const [match, setMatch] = useState<{ pair: string; offset: number | null } | null>(null);
+    const progressRef = useRef<HTMLDivElement>(null);
     const pair = `${leftClip.videoSrc} ${rightClip.videoSrc}`;
     const found = match?.pair === pair ? match : null;
 
@@ -180,6 +182,9 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         const [a, b] = [leftRef.current, rightRef.current];
         if (!a || !b) return;
         pause();
+        // L'un des deux a pu être lancé seul pendant la recherche.
+        a.video.pause();
+        b.video.pause();
         const start = MIDDLE_OF_FIRST_FRAME + Math.max(0, -gap);
         a.seek(start);
         b.seek(start + gap);
@@ -188,12 +193,11 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     useEffect(() => {
         if (!linked) return;
         const controller = new AbortController();
-        findOffset(leftClip.videoSrc, rightClip.videoSrc, controller.signal).catch(() => null).then(gap => {
+        const report = (progress: MatchProgress) => showProgress(progressRef.current, progress);
+        findOffset(leftClip.videoSrc, rightClip.videoSrc, controller.signal, report).catch(() => null).then(gap => {
             if (controller.signal.aborted) return;
             setMatch({ pair, offset: gap });
-            // Déjà déplacé à la main pendant la recherche : on ne touche à rien, le bouton reste là.
-            const untouched = [leftRef.current, rightRef.current].every(player => player && player.time() < 2 * MIDDLE_OF_FIRST_FRAME);
-            if (gap !== null && untouched && !loopRequest.current) lineUp(gap);
+            if (gap !== null) lineUp(gap);
         });
         return () => controller.abort();
     }, [linked, leftClip.videoSrc, rightClip.videoSrc, pair, lineUp]);
@@ -246,11 +250,10 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
 
             {linked && (
                 <div className="sticky bottom-0 z-10 mt-6 flex flex-col items-center gap-2">
-                    <p role="status" className="px-3 py-1 rounded-full bg-black/70 text-sm text-center text-muted-foreground">
-                        {!found && 'Looking for the matching frames…'}
+                    <p role="status" className={found && found.offset === null ? 'px-3 py-1 rounded-full bg-black/70 text-sm text-center text-muted-foreground' : 'sr-only'}>
                         {found && (found.offset === null ? 'No sure match. Line up both sides by hand.' : 'Matching frames found.')}
                     </p>
-                    <div role="group" aria-label="Both videos" className="flex items-center gap-1 p-1.5 rounded-full bg-surface-muted border border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
+                    {!found ? <MatchProgressPanel key={pair} ref={progressRef} /> : <div role="group" aria-label="Both videos" className="flex items-center gap-1 p-1.5 rounded-full bg-surface-muted border border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
                         <span className="hidden sm:block pl-3 pr-1 text-sm font-semibold text-foreground">Both</span>
                         <HoldButton className={iconButton} onStep={repeated => step(-1, repeated)} aria-label="Previous frame on both" title="Previous frame on both (←)">
                             <ChevronLeft size={22} aria-hidden="true" />
@@ -271,12 +274,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                         <button type="button" onClick={restart} className={iconButton} aria-label="Back to the start" title="Back to the start, keeping both sides lined up">
                             <RotateCcw size={18} aria-hidden="true" />
                         </button>
-                        {found && found.offset !== null && (
-                            <button type="button" onClick={() => lineUp(found.offset ?? 0)} className={iconButton} aria-label="Line up automatically" title="Line up automatically">
-                                <WandSparkles size={18} aria-hidden="true" />
-                            </button>
-                        )}
-                    </div>
+                    </div>}
                 </div>
             )}
         </>

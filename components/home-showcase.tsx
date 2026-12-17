@@ -4,6 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { CARD_GRID, CONTAINER } from "@/components/card-grid";
 import { ClipCard, ClipGrid, clipLabel } from "@/components/clip-card";
 import { ClipImage } from "@/components/clip-image";
+import { DrawingReveal } from "@/components/drawing-reveal";
 import { HeroVideo } from "@/components/hero-video";
 import { HomeSearch } from "@/components/home-search";
 import { LinkPending, PendingLabel } from "@/components/link-pending";
@@ -63,6 +64,38 @@ function FeaturedClip({ clip, period }: { clip: ClipCardData; period: string }) 
     );
 }
 
+/** Deux images du même instant, choisies à la main : le dessin et le plan terminé. */
+const COMPARISON = {
+    href: '/clips/324086?compare=1',
+    title: 'Shingeki No Kyojin 3 (Video Game)',
+    animators: 'Obrian Bennie, Yasuyuki Ebara',
+    finished: '/api/frame/098088427ce37bec43f20fe14b5bc01a.mp4?t=0.063',
+    drawing: '/api/frame/9ce48cce59fefd9b7efe8773dd4f49c5.mp4?t=6.820',
+};
+
+function CompareShowcase() {
+    return (
+        <section aria-labelledby="compare-title" className="pb-20 lg:pb-24">
+            <div className={`${CONTAINER} grid grid-cols-1 lg:grid-cols-3 items-center gap-8 2xl:gap-12`}>
+                <div className="lg:col-span-2">
+                    <DrawingReveal drawing={COMPARISON.drawing} finished={COMPARISON.finished} title={COMPARISON.title} />
+                </div>
+                <div>
+                    <h2 id="compare-title" className="text-2xl md:text-4xl font-bold tracking-tight text-foreground">See the drawings behind the animation</h2>
+                    <p className="mt-4 text-muted-foreground leading-relaxed">
+                        Some clips come with the original drawings. Sakugaa finds the matching frames
+                        for you, then plays both versions side by side, frame by frame.
+                    </p>
+                    <Link href={COMPARISON.href} prefetch={false} className="group btn-smooth inline-flex items-center gap-2 mt-6 px-6 py-3 rounded-full bg-foreground text-background text-sm font-semibold hover:bg-white">
+                        <PendingLabel>Compare this clip <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" /></PendingLabel>
+                    </Link>
+                    <p className="mt-6 text-sm text-muted-foreground">{COMPARISON.title}, {COMPARISON.animators}</p>
+                </div>
+            </div>
+        </section>
+    );
+}
+
 export function HomeShowcase({ clips, period, series }: HomeShowcaseProps) {
     const featured = clips.find(c => c.isVideo) ?? clips[0];
     const others = clips.filter(c => c !== featured);
@@ -97,6 +130,8 @@ export function HomeShowcase({ clips, period, series }: HomeShowcaseProps) {
                     </div>
                 </section>
             )}
+
+            <CompareShowcase />
 
             {series.length > 0 && (
                 <Section title="Popular anime right now" link={{ label: "More anime", href: "/anime" }}>

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Heart, Eye, Users } from "lucide-react";
+import { ArrowRight, Columns2, Heart, Eye, Users } from "lucide-react";
 
 export const metadata: Metadata = {
     title: "About",
@@ -23,7 +23,7 @@ export default function AboutPage() {
                         attempt to give it the interface it deserves.
                     </p>
 
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-14">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-14">
                         <div className="bg-card rounded-2xl p-7 border border-border">
                             <div className="w-11 h-11 rounded-full bg-surface-muted flex items-center justify-center mb-4">
                                 <Eye className="w-5 h-5 text-foreground" />
@@ -32,6 +32,18 @@ export default function AboutPage() {
                             <p className="text-muted-foreground text-sm leading-relaxed">
                                 Thousands of clips from Sakugabooru, displayed with the visual
                                 quality they deserve.
+                            </p>
+                        </div>
+
+                        <div className="bg-card rounded-2xl p-7 border border-border">
+                            <div className="w-11 h-11 rounded-full bg-surface-muted flex items-center justify-center mb-4">
+                                <Columns2 className="w-5 h-5 text-foreground" />
+                            </div>
+                            <h3 className="text-lg font-bold text-foreground mb-2">Drawings, Side by Side</h3>
+                            <p className="text-muted-foreground text-sm leading-relaxed">
+                                When a clip has its original drawings, Sakugaa finds the matching
+                                frames and plays both together.{" "}
+                                <Link href="/clips/324086?compare=1" prefetch={false} className="text-foreground underline decoration-white/30 underline-offset-4 hover:decoration-white">See an example</Link>
                             </p>
                         </div>
 
