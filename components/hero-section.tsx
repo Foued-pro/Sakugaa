@@ -16,7 +16,7 @@ export function HeroSection({ clips }: { clips: ClipCardData[] }) {
 
             <div className="relative mx-auto max-w-[1500px] px-6 md:px-12 pt-32 pb-20 md:pt-40 md:pb-24">
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 items-end">
-                    <div className="rise">
+                    <div>
                         <p className="text-xs font-bold uppercase tracking-[0.3em] text-[#8b5cf6] mb-8">
                             作画 — Sakuga Archive
                         </p>
@@ -41,7 +41,7 @@ export function HeroSection({ clips }: { clips: ClipCardData[] }) {
                         </div>
                     </div>
 
-                    <div className="rise lg:pb-2 flex flex-col justify-end" style={{ animationDelay: '80ms' }}>
+                    <div className="lg:pb-2 flex flex-col justify-end">
                         <p className="text-[11px] font-bold uppercase tracking-[0.3em] text-gray-500 mb-4">What is this</p>
                         <p className="text-lg text-gray-500 leading-relaxed max-w-md">
                             Sakugabooru has catalogued exceptional anime animation for years —
@@ -77,7 +77,7 @@ export function HeroSection({ clips }: { clips: ClipCardData[] }) {
                                     tabIndex={isCopy ? -1 : undefined}
                                     className="block shrink-0 mr-4 relative w-[260px] md:w-[380px] aspect-video rounded-xl overflow-hidden"
                                 >
-                                    <ClipPreview videoSrc={clip.videoSrc} poster={clip.poster} alt={clipLabel(clip)} priority={index < 4} />
+                                    <ClipPreview videoSrc={clip.videoSrc} poster={clip.poster} alt={clipLabel(clip)} priority={index < 2} />
                                     <LinkPending />
                                 </Link>
                             );
