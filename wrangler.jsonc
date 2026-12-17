@@ -33,7 +33,7 @@
   // Comptes, favoris et commentaires (voir server/ et migrations/).
   // Secrets : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, ACCOUNT_KEY, ADMIN_ID.
   "d1_databases": [
-    { "binding": "DB", "database_name": "sakugaa", "database_id": "local", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "sakugaa", "database_id": "e12f239a-8abb-4430-9451-3609c283e865", "preview_database_id": "local", "migrations_dir": "migrations" }
   ],
   // Identifiant de la mise en ligne, pour ne jamais servir une page d'une ancienne version.
   "version_metadata": { "binding": "VERSION" },
