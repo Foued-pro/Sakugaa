@@ -27,6 +27,8 @@ export interface ClipCardData {
     score: number;
     isVideo: boolean;
     videoSrc: string;
+    /** Première image nette de la vidéo, servie par /api/frame. */
+    frame: string;
     poster: string;
     explicit: boolean;
 }

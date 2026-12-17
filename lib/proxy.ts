@@ -22,3 +22,9 @@ export function videoUrl(url: string | undefined | null): string {
     if (!url) return '';
     return url.replace(/^http:/, 'https:');
 }
+
+/** Première image nette d'une vidéo, ou '' si le format n'est pas pris en charge. */
+export function frameUrl(url: string | undefined | null): string {
+    const file = url?.match(SAKUGABOORU_DATA)?.[1];
+    return file && /^[a-f0-9]{32}\.mp4$/i.test(file) ? `/api/frame/${file}` : '';
+}

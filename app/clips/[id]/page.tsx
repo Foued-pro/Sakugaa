@@ -7,7 +7,6 @@ import { clipLabel, ClipGrid } from '@/components/clip-card';
 import { ClipImageViewer } from '@/components/clip-image-viewer';
 import { ClipPlayer } from '@/components/clip-player';
 import { DownloadButton } from '@/components/download-button';
-import { ScrollReveal } from '@/components/motion';
 import { artistHref } from '@/lib/featured-artists';
 import { imageUrl } from '@/lib/proxy';
 import { getClip, getClips, prettyTag } from '@/lib/sakuga';
@@ -99,22 +98,12 @@ export default async function ClipPage({ params }: PageProps) {
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-10 mt-6">
                     <div className="lg:col-span-2 space-y-8 min-w-0">
-                        <div className="relative">
-                            {(clip.poster || clip.imageSrc) && (
-                                <img
-                                    src={clip.poster || clip.imageSrc}
-                                    alt=""
-                                    aria-hidden="true"
-                                    className="ambilight-pulse pointer-events-none hidden md:block absolute -inset-4 -z-10 w-[calc(100%+2rem)] h-[calc(100%+2rem)] object-cover blur-[80px] saturate-150 rounded-3xl"
-                                />
-                            )}
-                            <div className="rounded-2xl overflow-hidden bg-black border border-border shadow-[0_24px_56px_-18px_rgba(0,0,0,0.9)]">
+                        <div className="rounded-2xl overflow-hidden bg-black border border-border">
                                 {clip.isVideo ? (
-                                    <ClipPlayer src={clip.videoSrc} poster={clip.poster} width={clip.width} height={clip.height} title={clipLabel(clip)} />
+                                    <ClipPlayer src={clip.videoSrc} poster={clip.frame || clip.poster} width={clip.width} height={clip.height} title={clipLabel(clip)} />
                                 ) : (
                                     <ClipImageViewer src={clip.imageSrc} fullSrc={imageUrl(clip.fileUrl) || clip.imageSrc} alt={clipLabel(clip)} width={clip.width} height={clip.height} />
                                 )}
-                            </div>
                         </div>
 
                         <div className="flex flex-wrap justify-between items-start gap-6">
@@ -211,12 +200,12 @@ export default async function ClipPage({ params }: PageProps) {
                 </div>
 
                 {related.length > 0 && relatedTag && (
-                    <ScrollReveal className="mt-16">
+                    <div className="mt-16">
                         <section>
                             <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground mb-7">More from {prettyTag(relatedTag)}</h2>
                             <ClipGrid clips={related} />
                         </section>
-                    </ScrollReveal>
+                    </div>
                 )}
             </div>
         </main>

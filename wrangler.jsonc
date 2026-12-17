@@ -16,6 +16,8 @@
   "services": [
     { "binding": "WORKER_SELF_REFERENCE", "service": "sakugaa" }
   ],
+  // Extrait la première image des vidéos (voir app/api/frame).
+  "media": { "binding": "MEDIA", "remote": true },
   // Formulaire de contact. Le destinataire est le secret CONTACT_EMAIL.
   "send_email": [
     { "name": "EMAIL", "allowed_sender_addresses": ["contact@sakugaa.com"] }

@@ -122,7 +122,7 @@ export function TagSearch({ tags }: { tags: string[] }) {
                 </button>
 
                 {suggestions.length > 0 && (
-                    <ul id="tag-suggestions" role="listbox" className="dropdown-enter absolute top-[calc(100%+8px)] left-0 right-0 bg-card/95 backdrop-blur-md border border-border rounded-2xl overflow-hidden z-50 p-1.5 shadow-2xl">
+                    <ul id="tag-suggestions" role="listbox" className="rise absolute top-[calc(100%+8px)] left-0 right-0 bg-card/95 backdrop-blur-md border border-border rounded-2xl overflow-hidden z-50 p-1.5 shadow-2xl">
                         {suggestions.map((tag, i) => (
                             <li
                                 key={tag}

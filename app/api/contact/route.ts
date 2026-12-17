@@ -1,6 +1,6 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { contactEmail, parseContact } from '@/lib/contact';
-import { rateLimitKey } from '@/lib/edge-cache';
+import { rateLimitKey } from '@/lib/rate-limit';
 
 const SENDER = 'contact@sakugaa.com';
 const MAX_BODY = 30_000;

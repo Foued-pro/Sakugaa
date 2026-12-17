@@ -5,18 +5,22 @@
  */
 import { cache } from 'react';
 import { cachedFetch } from '@/lib/edge-cache';
-import { imageUrl, videoUrl } from '@/lib/proxy';
+import { prettyTag } from '@/lib/pretty-tag';
+import { frameUrl, imageUrl, videoUrl } from '@/lib/proxy';
 import type { ArtistTag, ClipCardData, ClipDetail, SakugabooruPost, TagType } from '@/app/type/sakugabooru';
 
 const API = 'https://www.sakugabooru.com';
 const HEADERS = { 'User-Agent': 'Sakugaa/1.0 (https://sakugaa.com)' };
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov']);
-const IMAGE_FILE = /\.(?:jpe?g|png|webp|gif)(?:\?|$)/i;
+const MAX_POSTER_BYTES = 1_500_000;
 
-function bestPoster(post: SakugabooruPost): string {
-    const hiRes = [post.sample_url, post.jpeg_url, post.file_url].find((u): u is string => Boolean(u && IMAGE_FILE.test(u)));
-    return imageUrl(hiRes ?? post.preview_url);
+/** Image nette pour les clips fixes, sauf si elle est trop lourde pour une carte. */
+function posterUrl(post: SakugabooruPost): string {
+    const light = !VIDEO_EXTS.has(post.file_ext) && post.file_ext !== 'gif' && post.file_size <= MAX_POSTER_BYTES;
+    return imageUrl((light ? post.file_url : undefined) ?? post.preview_url);
 }
+
+export { prettyTag };
 
 export const PAGE_SIZE = 18;
 
@@ -40,21 +44,18 @@ async function getPosts(tags: string, limit: number, page: number, revalidate: n
     return { posts: (data.posts ?? []).filter(p => p.file_url), types: data.tags ?? {} };
 }
 
-export function prettyTag(tag: string): string {
-    return tag.replace(/_/g, ' ').replace(/(^|[\s(\-])(\p{L})/gu, (_, sep: string, c: string) => sep + c.toUpperCase());
-}
-
 function describe(post: SakugabooruPost, types: TagTypes) {
     const tags = post.tags.split(' ').filter(Boolean);
     const animators = tags.filter(t => types[t] === 'artist' && t !== 'artist_unknown');
     const series = tags.filter(t => types[t] === 'copyright');
     // « kekkai_sensen » est plus précis que « kekkai_sensen_series »
-    const mainSeries = series.find(t => !t.endsWith('_series')) ?? series[0]?.replace(/_series$/, '');
+    const seriesTag = series.find(t => !t.endsWith('_series')) ?? series[0];
+    const mainSeries = seriesTag?.replace(/_series$/, '');
     const animatorNames = animators.map(prettyTag).join(', ');
     const title = mainSeries
         ? prettyTag(mainSeries)
         : animatorNames || tags.filter(t => t !== 'animated' && t !== 'artist_unknown').slice(0, 3).map(prettyTag).join(', ') || 'Animation clip';
-    return { tags, title, animators: animatorNames };
+    return { tags, title, animators: animatorNames, seriesTag };
 }
 
 function toCard(post: SakugabooruPost, types: TagTypes): ClipCardData {
@@ -67,7 +68,8 @@ function toCard(post: SakugabooruPost, types: TagTypes): ClipCardData {
         score: post.score,
         isVideo,
         videoSrc: isVideo ? videoUrl(post.file_url) : '',
-        poster: bestPoster(post),
+        frame: isVideo ? frameUrl(post.file_url) : '',
+        poster: posterUrl(post),
         explicit: post.rating === 'e',
     };
 }
@@ -75,6 +77,28 @@ function toCard(post: SakugabooruPost, types: TagTypes): ClipCardData {
 export async function getClips(tags = '', page = 1, limit = PAGE_SIZE, revalidate = 300) {
     const { posts, types } = await getPosts(tags, limit, page, revalidate);
     return posts.map(p => toCard(p, types));
+}
+
+export interface TrendingSeries {
+    tag: string;
+    name: string;
+    clip: ClipCardData;
+}
+
+/** Animes les mieux notés parmi les clips récents : la liste suit donc les sorties. */
+export async function getTrendingSeries(tags: string, limit: number): Promise<TrendingSeries[]> {
+    const { posts, types } = await getPosts(`order:score ${tags}`, 100, 1, 21_600);
+    const bySeries = new Map<string, TrendingSeries & { score: number }>();
+    for (const post of posts) {
+        const { seriesTag, title } = describe(post, types);
+        if (!seriesTag || !VIDEO_EXTS.has(post.file_ext)) continue;
+        const entry = bySeries.get(seriesTag);
+        // Les clips arrivent triés par note : le premier est le meilleur de la série.
+        if (entry) entry.score += post.score;
+        else bySeries.set(seriesTag, { tag: seriesTag, name: title, clip: toCard(post, types), score: post.score });
+    }
+    return [...bySeries.values()].sort((a, b) => b.score - a.score).slice(0, limit)
+        .map(({ tag, name, clip }) => ({ tag, name, clip }));
 }
 
 export const getClip = cache(async (id: string): Promise<ClipDetail | null> => {

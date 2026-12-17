@@ -1,0 +1,98 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Search } from "lucide-react";
+import { artistHref } from "@/lib/featured-artists";
+import { prettyTag } from "@/lib/pretty-tag";
+
+type Artist = [name: string, count: number];
+const MAX_RESULTS = 8;
+
+// Les 9 000 noms ne sont téléchargés que si le visiteur utilise la recherche.
+let artistsPromise: Promise<Artist[]> | null = null;
+function loadArtists() {
+    artistsPromise ??= fetch('/artists.json')
+        .then(res => res.ok ? res.json() as Promise<Artist[]> : Promise.reject(new Error(String(res.status))))
+        .catch(() => { artistsPromise = null; return []; });
+    return artistsPromise;
+}
+
+export function ArtistSearch() {
+    const router = useRouter();
+    const [pending, startTransition] = useTransition();
+    const [artists, setArtists] = useState<Artist[]>([]);
+    const [value, setValue] = useState('');
+    const [open, setOpen] = useState(false);
+    const [selected, setSelected] = useState(0);
+
+    // Les mots peuvent être tapés dans n'importe quel ordre : « nakamura yutaka ».
+    const words = value.toLowerCase().split(/[\s_]+/).filter(Boolean);
+    const results: Artist[] = [];
+    if (words.join('').length >= 2) {
+        for (const artist of artists) {
+            if (words.every(word => artist[0].includes(word))) results.push(artist);
+            if (results.length === MAX_RESULTS) break;
+        }
+    }
+    const showList = open && words.join('').length >= 2 && artists.length > 0;
+
+    const go = (artist: Artist | undefined) => {
+        if (!artist) return;
+        setOpen(false);
+        startTransition(() => router.push(artistHref(artist[0])));
+    };
+
+    const onKeyDown = (event: React.KeyboardEvent) => {
+        if (event.key === 'Escape') setOpen(false);
+        if (results.length === 0 || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
+        event.preventDefault();
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        setSelected((selected + step + results.length) % results.length);
+    };
+
+    return (
+        <form role="search" className="relative w-full lg:w-[420px]" onSubmit={(event) => { event.preventDefault(); go(results[selected]); }}>
+            <Search className="absolute left-5 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-muted-foreground pointer-events-none" aria-hidden="true" />
+            <input
+                type="text"
+                role="combobox"
+                aria-label="Search an animator"
+                aria-expanded={showList}
+                aria-controls="artist-results"
+                aria-activedescendant={showList && results[selected] ? `artist-result-${selected}` : undefined}
+                aria-autocomplete="list"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="Search an animator..."
+                className="w-full pl-12 pr-12 py-3.5 bg-card border border-border focus:border-white/35 rounded-full text-base text-foreground placeholder:text-muted-foreground focus:outline-none transition-colors duration-200"
+                value={value}
+                onFocus={() => { setOpen(true); void loadArtists().then(setArtists); }}
+                onChange={(event) => { setValue(event.target.value); setSelected(0); setOpen(true); }}
+                onKeyDown={onKeyDown}
+                onBlur={() => setOpen(false)}
+            />
+            {pending && <span className="absolute right-5 top-1/2 -mt-2 w-4 h-4 border-2 border-white/25 border-t-white rounded-full animate-spin" role="status" aria-label="Loading" />}
+
+            {showList && (
+                <ul id="artist-results" role="listbox" className="rise absolute top-[calc(100%+8px)] inset-x-0 bg-card border border-border rounded-2xl overflow-hidden z-50 p-1.5 shadow-2xl">
+                    {results.length === 0 && <li className="px-3 py-2.5 text-sm text-muted-foreground">No animator found</li>}
+                    {results.map((artist, i) => (
+                        <li
+                            key={artist[0]}
+                            id={`artist-result-${i}`}
+                            role="option"
+                            aria-selected={i === selected}
+                            onMouseDown={(event) => { event.preventDefault(); go(artist); }}
+                            className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm text-foreground cursor-pointer hover:bg-surface-muted ${i === selected ? 'bg-surface-muted' : ''}`}
+                        >
+                            <span className="truncate">{prettyTag(artist[0])}</span>
+                            <span className="shrink-0 text-xs text-muted-foreground">{artist[1].toLocaleString('en-US')} clips</span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </form>
+    );
+}

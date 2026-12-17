@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { HomeShowcase } from "@/components/home-showcase";
-import { daysAgo, getClips, getTagCount } from "@/lib/sakuga";
+import { daysAgo, getClips, getTagCount, getTrendingSeries } from "@/lib/sakuga";
 
 export const dynamic = 'force-dynamic';
 
@@ -8,50 +8,25 @@ export const metadata: Metadata = { alternates: { canonical: '/' } };
 
 // La page d'accueil ne montre que les clips tout public.
 const SAFE = 'rating:s -production_materials';
-
-const POPULAR_SERIES = [
-    { name: 'One Piece', tag: 'one_piece' },
-    { name: 'Jujutsu Kaisen', tag: 'jujutsu_kaisen' },
-    { name: 'Naruto', tag: 'naruto' },
-    { name: 'Chainsaw Man', tag: 'chainsaw_man' },
-] as const;
+/** 1 clip vedette, 2 à côté, 6 dans la grille. */
+const CLIPS = 9;
 
 async function getTrending() {
-    const week = await getClips(`order:score date:>=${daysAgo(7)} ${SAFE}`, 1, 6, 1800);
-    if (week.length >= 3) return { clips: week, period: 'week' as const };
-    const month = await getClips(`order:score date:>=${daysAgo(30)} ${SAFE}`, 1, 6, 1800);
+    const week = await getClips(`order:score date:>=${daysAgo(7)} ${SAFE}`, 1, CLIPS, 1800);
+    if (week.length >= CLIPS) return { clips: week, period: 'week' as const };
+    const month = await getClips(`order:score date:>=${daysAgo(30)} ${SAFE}`, 1, CLIPS, 1800);
     return { clips: month, period: 'month' as const };
 }
 
-async function getPopularSeries() {
-    const fetchOne = async (item: (typeof POPULAR_SERIES)[number]) => {
-        const [clips, count] = await Promise.all([
-            getClips(`${item.tag} order:score ${SAFE}`, 1, 1, 3600).catch(() => []),
-            getTagCount(item.tag),
-        ]);
-        return { ...item, count, clip: clips[0] ?? null };
-    };
-
-    // Traitement par lots de 2 pour rester sous la limite de 6 connexions sortantes
-    // simultanées de Cloudflare Workers lors d'un démarrage à froid.
-    const first = await Promise.all(POPULAR_SERIES.slice(0, 2).map(fetchOne));
-    const second = await Promise.all(POPULAR_SERIES.slice(2).map(fetchOne));
-    return [...first, ...second];
+async function getSeries() {
+    const series = await getTrendingSeries(`date:>=${daysAgo(30)} ${SAFE}`, 4);
+    return Promise.all(series.map(async item => ({ ...item, count: await getTagCount(item.tag) })));
 }
 
 export default async function Home() {
-    const [hero, trending, series] = await Promise.all([
-        getClips(`order:score ${SAFE}`, 1, 10, 3600).catch(() => []),
+    const [trending, series] = await Promise.all([
         getTrending().catch(() => ({ clips: [], period: 'week' as const })),
-        getPopularSeries(),
+        getSeries().catch(() => []),
     ]);
-
-    return (
-        <HomeShowcase
-            hero={hero}
-            trending={trending.clips}
-            period={trending.period}
-            series={series}
-        />
-    );
+    return <HomeShowcase clips={trending.clips} period={trending.period} series={series} />;
 }

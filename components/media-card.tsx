@@ -1,0 +1,61 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { ArrowRight, Star } from "lucide-react";
+import { ClipPreview } from "@/components/clip-preview";
+import { LinkPending } from "@/components/link-pending";
+import type { ClipCardData } from "@/app/type/sakugabooru";
+
+interface MediaCardProps {
+    href: string;
+    clip: Pick<ClipCardData, 'videoSrc' | 'frame' | 'poster'> | null;
+    alt: string;
+    title: string;
+    subtitle: string;
+    score?: number;
+    priority?: boolean;
+    /** Décalage d'apparition, pour que les cartes arrivent l'une après l'autre. */
+    index?: number;
+    className?: string;
+    /** Image floutée jusqu'au survol. */
+    blurred?: boolean;
+    children?: ReactNode;
+}
+
+/** Carte commune à tout le site : clips, animes et animateurs. */
+export function MediaCard({ href, clip, alt, title, subtitle, score = 0, priority = false, index = 0, className = 'aspect-video', blurred = false, children }: MediaCardProps) {
+    return (
+        <Link
+            href={href}
+            prefetch={false}
+            data-clip-card
+            style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
+            className={`rise group relative block overflow-hidden rounded-2xl border border-border bg-card transition-colors duration-200 hover:border-white/30 ${className}`}
+        >
+            {clip && (
+                <div className={`absolute inset-0 transition-[transform,filter] duration-300 ease-out ${blurred ? 'blur-2xl scale-110 group-hover:blur-none group-hover:scale-100 group-focus-visible:blur-none group-focus-visible:scale-100' : 'group-hover:scale-[1.03]'}`}>
+                    <ClipPreview videoSrc={clip.videoSrc} frame={clip.frame} poster={clip.poster} alt={alt} priority={priority} />
+                </div>
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent pointer-events-none" />
+            {score > 0 && <ScoreBadge score={score} className="absolute top-3 left-3 z-20" />}
+            {children}
+            <div className="absolute inset-x-0 bottom-0 z-20 p-4 flex items-end justify-between gap-3 pointer-events-none">
+                <div className="min-w-0">
+                    <h3 className="font-bold text-white text-base leading-snug truncate">{title}</h3>
+                    <p className="text-xs text-white/75 mt-0.5 truncate">{subtitle}</p>
+                </div>
+                <ArrowRight className="w-4 h-4 mb-1 shrink-0 text-white opacity-0 -translate-x-1 transition-[transform,opacity] duration-200 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0" aria-hidden="true" />
+            </div>
+            <LinkPending />
+        </Link>
+    );
+}
+
+export function ScoreBadge({ score, className = '' }: { score: number; className?: string }) {
+    return (
+        <span className={`inline-flex items-center gap-1 rounded-full bg-black/65 px-2.5 py-0.5 text-xs font-bold text-white ${className}`}>
+            <Star className="w-3 h-3 text-amber-400 fill-amber-400" aria-hidden="true" />
+            {score}
+        </span>
+    );
+}

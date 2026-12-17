@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { rateLimitKey } from '@/lib/edge-cache';
+import { rateLimitKey } from '@/lib/rate-limit';
 
 // Seuls les fichiers de Sakugabooru sont autorisés : sans ce contrôle, n'importe
 // qui pouvait faire passer n'importe quel site par sakugaa.com.

@@ -5,13 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Search, X } from "lucide-react";
 
-const QUICK_TAGS = [
-    { label: "One Piece", tag: "one_piece" },
-    { label: "Jujutsu Kaisen", tag: "jujutsu_kaisen" },
-    { label: "Chainsaw Man", tag: "chainsaw_man" },
-    { label: "Yutaka Nakamura", tag: "yutaka_nakamura" },
-    { label: "Impact Frames", tag: "impact_frames" },
-] as const;
+interface QuickTag {
+    label: string;
+    tag: string;
+}
 
 let tagsPromise: Promise<string[]> | null = null;
 function loadTags() {
@@ -24,7 +21,7 @@ function loadTags() {
     return tagsPromise;
 }
 
-export function HomeSearch({ size = "normal", centered = false }: { size?: "normal" | "large"; centered?: boolean }) {
+export function HomeSearch({ size = "normal", centered = false, quickTags }: { size?: "normal" | "large"; centered?: boolean; quickTags: QuickTag[] }) {
     const router = useRouter();
     const [pending, startTransition] = useTransition();
     const [value, setValue] = useState("");
@@ -144,7 +141,7 @@ export function HomeSearch({ size = "normal", centered = false }: { size?: "norm
                     <ul
                         id="home-tag-suggestions"
                         role="listbox"
-                        className="dropdown-enter absolute top-[calc(100%+8px)] left-0 right-0 bg-card/95 backdrop-blur-md border border-border rounded-2xl overflow-hidden z-50 p-1.5 shadow-2xl text-left"
+                        className="rise absolute top-[calc(100%+8px)] left-0 right-0 bg-card/95 backdrop-blur-md border border-border rounded-2xl overflow-hidden z-50 p-1.5 shadow-2xl text-left"
                     >
                         {suggestions.map((tag, i) => (
                             <li
@@ -170,7 +167,7 @@ export function HomeSearch({ size = "normal", centered = false }: { size?: "norm
 
             <div className={`mt-5 flex flex-wrap items-center gap-2.5 ${centered ? "justify-center" : ""}`}>
                 <span className="text-xs font-medium text-muted-foreground">Try:</span>
-                {QUICK_TAGS.map(({ label, tag }) => (
+                {quickTags.map(({ label, tag }) => (
                     <Link
                         key={tag}
                         href={`/animations?${new URLSearchParams({ search: tag })}`}

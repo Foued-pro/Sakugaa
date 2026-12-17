@@ -17,8 +17,3 @@ export function artistHref(tag: string): string {
     const simple = /^[a-z0-9]+(_[a-z0-9]+)+$/.test(tag);
     return `/artists/${encodeURIComponent(simple ? tag.replace(/_/g, '-') : tag)}`;
 }
-
-export function slugToTag(slug: string): string {
-    const simple = /^[a-z0-9]+(-[a-z0-9]+)+$/i.test(slug);
-    return simple ? slug.toLowerCase().replace(/-/g, '_') : slug;
-}
