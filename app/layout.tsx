@@ -47,7 +47,7 @@ export const metadata: Metadata = {
         follow: true,
     },
     icons: {
-        icon: '/favicon.svg',
+        icon: '/favicon.svg?v=2',
     },
 };
 
