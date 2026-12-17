@@ -91,6 +91,12 @@ html {
   animation: preview-loading 1s ease-in-out infinite;
 }
 
+/* Un aperçu n'a jamais de bouton lecture/pause, même ajouté par iOS. */
+.preview-video::-webkit-media-controls,
+.preview-video::-webkit-media-controls-start-playback-button {
+  display: none !important;
+}
+
 :focus-visible {
   outline: 2px solid #8b5cf6;
   outline-offset: 2px;

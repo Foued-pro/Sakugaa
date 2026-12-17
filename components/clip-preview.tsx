@@ -77,12 +77,16 @@ function shouldSaveData() {
 function PreviewVideo({ src }: { src: string }) {
     const ref = useRef<HTMLVideoElement>(null);
     const [playing, setPlaying] = useState(false);
+    const [blocked, setBlocked] = useState(false);
 
     useEffect(() => {
         const video = ref.current;
         if (!video) return;
         video.src = src;
-        video.play().catch(() => {});
+        // Économie d'énergie sur iPhone : lecture refusée, on garde la miniature.
+        video.play().catch((error: DOMException) => {
+            if (error.name === 'NotAllowedError') setBlocked(true);
+        });
         return () => {
             // Retirer le src est le seul moyen fiable d'arrêter le téléchargement.
             video.pause();
@@ -90,6 +94,8 @@ function PreviewVideo({ src }: { src: string }) {
             video.load();
         };
     }, [src]);
+
+    if (blocked) return null;
 
     return (
         <>
@@ -99,10 +105,12 @@ function PreviewVideo({ src }: { src: string }) {
                 muted
                 loop
                 playsInline
+                disablePictureInPicture
+                disableRemotePlayback
                 tabIndex={-1}
                 aria-hidden="true"
                 onPlaying={() => setPlaying(true)}
-                className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 ${playing ? 'opacity-100' : 'opacity-0'}`}
+                className={`preview-video absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-200 ${playing ? 'opacity-100' : 'opacity-0'}`}
             />
         </>
     );
