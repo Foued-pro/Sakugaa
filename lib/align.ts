@@ -130,6 +130,9 @@ function createReader(video: HTMLVideoElement, signal: AbortSignal) {
 async function readSamples(src: string, signal: AbortSignal, report: Report): Promise<Samples> {
     const known = recent.get(src);
     if (known) {
+        // Remis en dernier : une vidéo affichée ne doit pas être effacée.
+        recent.delete(src);
+        recent.set(src, known);
         report({ loaded: 1, read: known.images.length, total: known.images.length }, known.video);
         return known;
     }
@@ -285,8 +288,20 @@ async function search(a: Float32Array[], b: Float32Array[], signal: AbortSignal)
     return { ...best, sure: best.score >= MIN_SCORE && best.score / second >= MIN_LEAD };
 }
 
-/** Avance de « b » sur « a » en secondes, ou null si aucun calage n'est sûr. */
-export async function findOffset(srcA: string, srcB: string, signal: AbortSignal, onProgress: (progress: MatchProgress) => void): Promise<number | null> {
+export interface Match {
+    /** Avance de la deuxième vidéo sur la première, en secondes ; null si aucun calage n'est sûr. */
+    offset: number | null;
+    /** Les deux vidéos déjà téléchargées, à lire directement. */
+    sources: [string, string];
+}
+
+export async function matchClips(srcA: string, srcB: string, signal: AbortSignal, onProgress: (progress: MatchProgress) => void): Promise<Match> {
+    const { a, b } = await readBoth(srcA, srcB, signal, onProgress);
+    const offset = await findOffset(a, b, signal, onProgress).catch(() => null);
+    return { offset, sources: [a.video.src, b.video.src] };
+}
+
+async function readBoth(srcA: string, srcB: string, signal: AbortSignal, onProgress: (progress: MatchProgress) => void) {
     const sides: [SideProgress, SideProgress] = [{ loaded: 0, read: 0, total: 0 }, { loaded: 0, read: 0, total: 0 }];
     const reportFor = (side: 0 | 1): Report => (change, video) => {
         Object.assign(sides[side], change);
@@ -301,6 +316,10 @@ export async function findOffset(srcA: string, srcB: string, signal: AbortSignal
         });
     };
     const [a, b] = await Promise.all([readSamples(srcA, signal, reportFor(0)), readSamples(srcB, signal, reportFor(1))]);
+    return { a, b };
+}
+
+async function findOffset(a: Samples, b: Samples, signal: AbortSignal, onProgress: (progress: MatchProgress) => void): Promise<number | null> {
     if (Math.min(a.images.length, b.images.length) < MIN_OVERLAP) return null;
 
     const featuresA = await describeAll(a.images, 1, signal);

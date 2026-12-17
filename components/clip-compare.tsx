@@ -5,12 +5,10 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { ClipPlayer, iconButton, SpeedPicker, type ClipPlayerHandle } from "@/components/clip-player";
 import { HoldButton } from "@/components/hold-button";
 import { caption, Thumbnail, thumbnailClass } from "@/components/clip-thumbnail";
-import { MatchProgressPanel, showProgress } from "@/components/match-progress";
-import { findOffset, type MatchProgress } from "@/lib/align";
+import { MatchPreview, MatchProgressBar, showProgress } from "@/components/match-progress";
+import { matchClips, type Match } from "@/lib/align";
 import type { ClipVersion } from "@/app/type/sakugabooru";
 
-/** En pause sur la première image : c'est de là qu'on cale les deux côtés. */
-const PAUSED_START = { time: 0.02 };
 const MIDDLE_OF_FIRST_FRAME = 1001 / 48000;
 /** Écart toléré pendant la lecture, en secondes, avant de rattraper en douceur. */
 const DRIFT = 0.015;
@@ -23,9 +21,19 @@ interface SideProps {
     selected: ClipVersion;
     onSelect: (version: ClipVersion) => void;
     playerRef: RefObject<ClipPlayerHandle | null>;
+    /** Recherche en cours : le lecteur arrive avec sa vidéo déjà téléchargée et calée. */
+    searching: boolean;
+    src: string;
+    startTime: number;
 }
 
-function Side({ title, versions, selected, onSelect, playerRef }: SideProps) {
+/** Attend d'avoir de quoi lire : lancer un côté avant l'autre casserait le calage. */
+function ready(video: HTMLVideoElement): Promise<void> {
+    if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) return Promise.resolve();
+    return new Promise(resolve => video.addEventListener('canplay', () => resolve(), { once: true }));
+}
+
+function Side({ title, versions, selected, onSelect, playerRef, searching, src, startTime }: SideProps) {
     return (
         <section className="min-w-0">
             <h3 className="flex items-baseline gap-2 mb-3 font-bold text-foreground">
@@ -33,17 +41,19 @@ function Side({ title, versions, selected, onSelect, playerRef }: SideProps) {
                 <span className="min-w-0 text-sm font-normal text-muted-foreground truncate">{caption(selected) !== title && caption(selected)}</span>
             </h3>
             <div className={`rounded-2xl overflow-hidden border border-border ${selected.isVideo ? 'bg-black' : ''}`}>
-                {selected.isVideo ? (
+                {selected.isVideo && searching ? (
+                    <MatchPreview poster={selected.frame || selected.poster} />
+                ) : selected.isVideo ? (
                     <ClipPlayer
-                        key={selected.id}
+                        key={src}
                         ref={playerRef}
                         clipId={selected.id}
-                        src={selected.videoSrc}
+                        src={src}
                         poster={selected.frame || selected.poster}
                         width={16}
                         height={9}
                         title={`${selected.title}, ${caption(selected)}`}
-                        start={PAUSED_START}
+                        start={{ time: startTime }}
                     />
                 ) : (
                     <a href={selected.imageSrc} target="_blank" rel="noopener noreferrer" title="Open the full image">
@@ -86,13 +96,18 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     /** Avance de la vidéo de droite sur celle de gauche, en secondes. */
     const offset = useRef(0);
     const loopRequest = useRef(0);
+    /** Change à chaque lecture ou pause demandée, pour oublier un départ encore en attente. */
+    const attempt = useRef(0);
     const linked = leftClip.isVideo && rightClip.isVideo;
 
     /** Calage trouvé tout seul pour ces deux vidéos ; offset null quand rien n'est sûr. */
-    const [match, setMatch] = useState<{ pair: string; offset: number | null } | null>(null);
-    const progressRef = useRef<HTMLDivElement>(null);
+    const [match, setMatch] = useState<({ pair: string } & Match) | null>(null);
+    const rootRef = useRef<HTMLDivElement>(null);
     const pair = `${leftClip.videoSrc} ${rightClip.videoSrc}`;
     const found = match?.pair === pair ? match : null;
+    const searching = linked && !found;
+    const gap = found?.offset ?? 0;
+    const [leftSrc, rightSrc] = found?.sources ?? [leftClip.videoSrc, rightClip.videoSrc];
 
     const stop = useCallback(() => {
         cancelAnimationFrame(loopRequest.current);
@@ -104,7 +119,8 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
 
     const pause = useCallback(() => {
         const [a, b] = [leftRef.current, rightRef.current];
-        if (!a || !b || !loopRequest.current) return;
+        attempt.current++;
+        if (!a || !b || !loopRequest.current) return setPlaying(false);
         stop();
         a.video.pause();
         b.video.pause();
@@ -126,12 +142,17 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         keepOffset();
         a.setSpeed(speed);
         b.setSpeed(speed);
+        setPlaying(true);
+        const current = ++attempt.current;
+        await Promise.all([ready(a.video), ready(b.video)]);
+        if (current !== attempt.current) return;
         try {
             await Promise.all([a.video.play(), b.video.play()]);
         } catch {
-            return;
+            a.video.pause();
+            b.video.pause();
+            return setPlaying(false);
         }
-        setPlaying(true);
 
         let previousA = a.video.currentTime;
         let previousB = b.video.currentTime;
@@ -178,36 +199,25 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         }
     }, [pause]);
 
-    const lineUp = useCallback((gap: number) => {
-        const [a, b] = [leftRef.current, rightRef.current];
-        if (!a || !b) return;
-        pause();
-        // L'un des deux a pu être lancé seul pendant la recherche.
-        a.video.pause();
-        b.video.pause();
-        const start = MIDDLE_OF_FIRST_FRAME + Math.max(0, -gap);
-        a.seek(start);
-        b.seek(start + gap);
-    }, [pause]);
-
     useEffect(() => {
         if (!linked) return;
         const controller = new AbortController();
-        const report = (progress: MatchProgress) => showProgress(progressRef.current, progress);
-        findOffset(leftClip.videoSrc, rightClip.videoSrc, controller.signal, report).catch(() => null).then(gap => {
-            if (controller.signal.aborted) return;
-            setMatch({ pair, offset: gap });
-            if (gap !== null) lineUp(gap);
-        });
+        const { signal } = controller;
+        // Vidéo trop lourde ou indisponible : on lit l'original. L'adresse diffère de celle
+        // du lecteur de la page, sinon le navigateur fait attendre le deuxième chargement.
+        const originals: Match = { offset: null, sources: [`${leftClip.videoSrc}?compare`, `${rightClip.videoSrc}?compare`] };
+        matchClips(leftClip.videoSrc, rightClip.videoSrc, signal, progress => showProgress(rootRef.current, progress))
+            .catch(() => originals)
+            .then(result => { if (!signal.aborted) setMatch({ pair, ...result }); });
         return () => controller.abort();
-    }, [linked, leftClip.videoSrc, rightClip.videoSrc, pair, lineUp]);
+    }, [linked, leftClip.videoSrc, rightClip.videoSrc, pair]);
 
     const restart = () => {
         const [a, b] = [leftRef.current, rightRef.current];
         if (!a || !b) return;
         pause();
         const [timeA, timeB] = [a.time(), b.time()];
-        const back = Math.min(timeA, timeB) - PAUSED_START.time;
+        const back = Math.min(timeA, timeB) - MIDDLE_OF_FIRST_FRAME;
         a.seek(timeA - back);
         b.seek(timeB - back);
     };
@@ -242,10 +252,10 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     };
 
     return (
-        <>
+        <div ref={rootRef} className="flex-1 flex flex-col">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 my-auto">
-                <Side title={left.title} versions={left.versions} selected={leftClip} onSelect={choose(setLeftClip)} playerRef={leftRef} />
-                <Side title={right.title} versions={right.versions} selected={rightClip} onSelect={choose(setRightClip)} playerRef={rightRef} />
+                <Side title={left.title} versions={left.versions} selected={leftClip} onSelect={choose(setLeftClip)} playerRef={leftRef} searching={searching} src={leftSrc} startTime={MIDDLE_OF_FIRST_FRAME + Math.max(0, -gap)} />
+                <Side title={right.title} versions={right.versions} selected={rightClip} onSelect={choose(setRightClip)} playerRef={rightRef} searching={searching} src={rightSrc} startTime={MIDDLE_OF_FIRST_FRAME + Math.max(0, gap)} />
             </div>
 
             {linked && (
@@ -253,7 +263,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                     <p role="status" className={found && found.offset === null ? 'px-3 py-1 rounded-full bg-black/70 text-sm text-center text-muted-foreground' : 'sr-only'}>
                         {found && (found.offset === null ? 'No sure match. Line up both sides by hand.' : 'Matching frames found.')}
                     </p>
-                    {!found ? <MatchProgressPanel key={pair} ref={progressRef} /> : <div role="group" aria-label="Both videos" className="flex items-center gap-1 p-1.5 rounded-full bg-surface-muted border border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
+                    {!found ? <MatchProgressBar key={pair} /> : <div role="group" aria-label="Both videos" className="flex items-center gap-1 p-1.5 rounded-full bg-surface-muted border border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
                         <span className="hidden sm:block pl-3 pr-1 text-sm font-semibold text-foreground">Both</span>
                         <HoldButton className={iconButton} onStep={repeated => step(-1, repeated)} aria-label="Previous frame on both" title="Previous frame on both (←)">
                             <ChevronLeft size={22} aria-hidden="true" />
@@ -277,6 +287,6 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                     </div>}
                 </div>
             )}
-        </>
+        </div>
     );
 }
