@@ -7,6 +7,7 @@ import { AvatarPicker } from "@/components/avatar";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { GoogleButton } from "@/components/google-button";
 import { Moderation } from "@/components/moderation";
+import { Notifications } from "@/components/notifications";
 import { api, errorCode, setAccount, useAccount, type Account } from "@/lib/account";
 import { NAME_PATTERN } from "@/lib/account-rules";
 import { forgetFavorites } from "@/lib/favorites";
@@ -118,6 +119,7 @@ export function AccountPanel() {
     }
     return (
         <div className="space-y-6">
+            {account.name && <Notifications />}
             <NameForm account={account} next={localPath(params.get('next'))} />
             <SessionCard />
             {account.admin && <Moderation />}

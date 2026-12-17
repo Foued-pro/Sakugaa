@@ -16,6 +16,13 @@ export function parseName(value: unknown): string | null {
     return typeof value === 'string' && VALID_NAME.test(value) && !RESERVED.test(value) ? value : null;
 }
 
+/** « @pseudo » en début de texte ou après autre chose qu'une lettre, donc pas dans une adresse e-mail. */
+export const MENTION = /((?:^|[^\w@.])@[A-Za-z0-9_]{3,20}\b)/;
+const MAX_MENTIONS = 5;
+
+export const mentions = (text: string) =>
+    [...new Set(text.split(MENTION).filter((_, i) => i % 2).map(part => part.slice(part.indexOf('@') + 1).toLowerCase()))].slice(0, MAX_MENTIONS);
+
 /** Caractères invisibles, de contrôle, ou qui inversent le sens de lecture. Le retour à la ligne est gardé. */
 const HIDDEN = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F​‎‏‪-‮⁠-⁩﻿]/g;
 

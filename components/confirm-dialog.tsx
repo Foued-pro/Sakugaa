@@ -1,19 +1,20 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { Trash2, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 
 interface ConfirmDialogProps {
     title: string;
     text: string;
+    icon?: LucideIcon;
     /** Texte du bouton qui confirme. */
     action: string;
     onConfirm: () => void;
     onClose: () => void;
 }
 
-/** Confirmation d'une action sans retour. À afficher seulement quand elle est demandée. */
-export function ConfirmDialog({ title, text, action, onConfirm, onClose }: ConfirmDialogProps) {
+/** Confirmation d'une action importante. À afficher seulement quand elle est demandée. */
+export function ConfirmDialog({ title, text, icon: Icon = Trash2, action, onConfirm, onClose }: ConfirmDialogProps) {
     const ref = useRef<HTMLDialogElement>(null);
     const id = useId();
 
@@ -34,7 +35,7 @@ export function ConfirmDialog({ title, text, action, onConfirm, onClose }: Confi
         >
             <div className="rise p-7 text-center">
                 <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/15 text-rose-400">
-                    <Trash2 size={22} aria-hidden="true" />
+                    <Icon size={22} aria-hidden="true" />
                 </span>
                 <h2 id={`${id}-title`} className="mt-5 text-xl font-bold tracking-tight">{title}</h2>
                 <p id={`${id}-text`} className="mt-2 text-sm leading-relaxed text-muted-foreground">{text}</p>

@@ -9,6 +9,8 @@ export interface Account {
     /** Adresse de la photo choisie. */
     avatar: string | null;
     admin: boolean;
+    /** Réponses et mentions pas encore lues. */
+    unread: number;
 }
 
 export class ApiError extends Error {}
@@ -47,6 +49,11 @@ export function loadAccount(): Promise<Account | null> {
         setAccount(user);
         return user;
     });
+}
+
+export async function markNotificationsSeen() {
+    await api('notifications/seen', 'POST').catch(() => undefined);
+    if (account) setAccount({ ...account, unread: 0 });
 }
 
 function subscribe(listener: () => void) {

@@ -4,16 +4,18 @@
  * Règle : hors modération, chaque requête SQL qui modifie quelque chose porte
  * l'identifiant du compte connecté, jamais un identifiant envoyé par le navigateur.
  */
-import { MAX_FAVORITES, parseComment, parseName, REPORT_REASONS } from '../lib/account-rules';
+import { MAX_FAVORITES, mentions, parseComment, parseName, REPORT_REASONS } from '../lib/account-rules';
 import { rateLimitKey } from '../lib/rate-limit';
 import { saveAvatar, serveAvatar } from './avatar';
 import { allowed, isReady, siteOrigin, type AccountEnv, type ReadyEnv } from './env';
 import { finishLogin, startLogin } from './google';
 import { clearedCookies, currentUser, now, type SessionUser } from './session';
 
-const ROUTES = /^\/api\/(auth|me|avatar|favorites|comments|admin)(\/|$)/;
+const ROUTES = /^\/api\/(auth|me|avatar|favorites|comments|notifications|admin)(\/|$)/;
 const MAX_BODY = 1_000_000;
 const PAGE = 20;
+/** Réponses envoyées au plus pour une page de discussions. */
+const MAX_REPLIES = 300;
 const COMMENTS_PER_DAY = 50;
 /** Supprimer un compte : la connexion doit dater de moins de dix minutes. */
 const RECENT = 600;
@@ -111,13 +113,25 @@ async function favorites(request: Request, id: string | undefined, env: ReadyEnv
 async function listComments(url: URL, env: ReadyEnv, user: SessionUser | null): Promise<Response> {
     const clip = parseId(url.searchParams.get('clip'));
     if (!clip) return fail(400, 'invalid');
-    const { results } = await env.DB.prepare(`
-        SELECT c.id, c.body, c.created_at AS createdAt, u.name, a.id AS avatar, c.user_id = ?1 AS mine
-        FROM comments c JOIN users u ON u.id = c.user_id LEFT JOIN avatars a ON a.user_id = u.id
-        WHERE c.clip_id = ?2 AND c.id < ?3 AND u.banned = 0 ORDER BY c.id DESC LIMIT ?4`)
-        .bind(user?.id ?? '', clip, parseId(url.searchParams.get('before')) ?? 1e12, PAGE + 1)
-        .all<{ id: number; body: string; createdAt: number; name: string; avatar: string | null; mine: number }>();
-    return json({ comments: results.slice(0, PAGE).map(row => ({ ...row, mine: row.mine === 1 })), more: results.length > PAGE });
+    const select = `
+        SELECT c.id, c.body, c.created_at AS createdAt, u.name, a.id AS avatar, c.user_id = ?1 AS mine, c.root_id AS root
+        FROM comments c JOIN users u ON u.id = c.user_id LEFT JOIN avatars a ON a.user_id = u.id`;
+    type Row = { id: number; body: string; createdAt: number; name: string; avatar: string | null; mine: number; root: number | null };
+    const viewer = user?.id ?? '';
+    const { results } = await env.DB.prepare(`${select}
+        WHERE c.clip_id = ?2 AND c.root_id IS NULL AND c.id < ?3 AND u.banned = 0 ORDER BY c.id DESC LIMIT ?4`)
+        .bind(viewer, clip, parseId(url.searchParams.get('before')) ?? 1e12, PAGE + 1).all<Row>();
+    const threads = results.slice(0, PAGE);
+    const replies = threads.length
+        ? (await env.DB.prepare(`${select}
+            WHERE c.root_id IN (SELECT value FROM json_each(?2)) AND u.banned = 0 ORDER BY c.id LIMIT ?3`)
+            .bind(viewer, JSON.stringify(threads.map(thread => thread.id)), MAX_REPLIES).all<Row>()).results
+        : [];
+    const clean = ({ root: _, ...row }: Row) => ({ ...row, mine: row.mine === 1 });
+    return json({
+        comments: threads.map(thread => ({ ...clean(thread), replies: replies.filter(reply => reply.root === thread.id).map(clean) })),
+        more: results.length > PAGE,
+    });
 }
 
 async function writeComment(request: Request, env: ReadyEnv, user: SessionUser): Promise<Response> {
@@ -127,12 +141,41 @@ async function writeComment(request: Request, env: ReadyEnv, user: SessionUser):
     const text = parseComment(body?.body);
     if (!clip || !text) return fail(400, 'invalid');
     if (!await allowed(env.COMMENT_LIMIT, user.id)) return fail(429, 'slow');
+
+    const replied = body?.replyTo === undefined ? null : await env.DB.prepare(
+        'SELECT c.user_id AS author, COALESCE(c.root_id, c.id) AS root FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id = ? AND c.clip_id = ? AND u.banned = 0'
+    ).bind(parseId(body.replyTo), clip).first<{ author: string; root: number }>();
+    if (body?.replyTo !== undefined && !replied) return fail(404, 'missing');
+
     const row = await env.DB.prepare(`
-        INSERT INTO comments (clip_id, user_id, body, created_at) SELECT ?1, ?2, ?3, ?4
+        INSERT INTO comments (clip_id, user_id, body, created_at, root_id) SELECT ?1, ?2, ?3, ?4, ?7
         WHERE (SELECT COUNT(*) FROM comments WHERE user_id = ?2 AND created_at > ?5) < ?6 RETURNING id`)
-        .bind(clip, user.id, text, now(), now() - 86_400, COMMENTS_PER_DAY).first<{ id: number }>();
+        .bind(clip, user.id, text, now(), now() - 86_400, COMMENTS_PER_DAY, replied?.root ?? null).first<{ id: number }>();
     if (!row) return fail(429, 'slow');
+
+    const names = mentions(text);
+    if (replied || names.length) {
+        await env.DB.prepare(`
+            INSERT INTO notifications (user_id, comment_id)
+            SELECT id, ?1 FROM users WHERE banned = 0 AND id <> ?2 AND (id = ?3 OR name IN (SELECT value FROM json_each(?4)))`)
+            .bind(row.id, user.id, replied?.author ?? '', JSON.stringify(names)).run();
+    }
     return json({ comment: { id: row.id, body: text, createdAt: now(), name: user.name, avatar: user.avatar, mine: true } }, 201);
+}
+
+async function notifications(request: Request, action: string | undefined, env: ReadyEnv, user: SessionUser): Promise<Response> {
+    if (request.method === 'GET' && !action) {
+        const { results } = await env.DB.prepare(`
+            SELECT c.id, c.clip_id AS clipId, c.body, c.created_at AS createdAt, u.name, a.id AS avatar, n.seen
+            FROM notifications n JOIN comments c ON c.id = n.comment_id JOIN users u ON u.id = c.user_id LEFT JOIN avatars a ON a.user_id = u.id
+            WHERE n.user_id = ? AND u.banned = 0 ORDER BY n.comment_id DESC LIMIT 30`).bind(user.id).all<{ seen: number }>();
+        return json({ notifications: results.map(row => ({ ...row, seen: row.seen === 1 })) });
+    }
+    if (request.method === 'POST' && action === 'seen') {
+        await env.DB.prepare('UPDATE notifications SET seen = 1 WHERE user_id = ? AND seen = 0').bind(user.id).run();
+        return json({ ok: true });
+    }
+    return fail(405, 'method');
 }
 
 async function report(request: Request, id: number, env: ReadyEnv, user: SessionUser, ctx: Context): Promise<Response> {
@@ -181,7 +224,8 @@ async function moderate(request: Request, [kind, id = '', action]: string[], env
                    GROUP_CONCAT(DISTINCT r.reason) AS reasons, COUNT(*) AS count
             FROM reports r JOIN comments c ON c.id = r.comment_id JOIN users u ON u.id = c.user_id LEFT JOIN avatars a ON a.user_id = u.id
             WHERE u.banned = 0 GROUP BY c.id ORDER BY count DESC, c.id DESC LIMIT 100`).all();
-        return json({ reports: results });
+        const blocked = await env.DB.prepare('SELECT id, name FROM users WHERE banned = 1 ORDER BY name LIMIT 200').all();
+        return json({ reports: results, blocked: blocked.results });
     }
     if (request.method !== 'POST') return fail(405, 'method');
     if (kind === 'comments' && action === 'keep') {
@@ -190,6 +234,8 @@ async function moderate(request: Request, [kind, id = '', action]: string[], env
         await env.DB.prepare('DELETE FROM comments WHERE id = ?').bind(parseId(id)).run();
     } else if (kind === 'users' && action === 'avatar') {
         await env.DB.prepare('DELETE FROM avatars WHERE user_id = ?').bind(id).run();
+    } else if (kind === 'users' && action === 'unban') {
+        await env.DB.prepare('UPDATE users SET banned = 0 WHERE id = ?').bind(id).run();
     } else if (kind === 'users' && action === 'ban' && id !== user.id) {
         await env.DB.batch([
             env.DB.prepare('UPDATE users SET banned = 1 WHERE id = ?').bind(id),
@@ -215,7 +261,11 @@ async function rename(request: Request, env: ReadyEnv, user: SessionUser): Promi
 
 async function me(request: Request, action: string | undefined, env: ReadyEnv, user: SessionUser | null): Promise<Response> {
     if (request.method === 'GET') {
-        return user ? json({ user: { id: user.id, name: user.name, avatar: user.avatar, admin: user.admin } }) : json({ user: null }, 200, clearedCookies());
+        if (!user) return json({ user: null }, 200, clearedCookies());
+        const row = await env.DB.prepare(`
+            SELECT COUNT(*) AS unread FROM notifications n JOIN comments c ON c.id = n.comment_id JOIN users u ON u.id = c.user_id
+            WHERE n.user_id = ? AND n.seen = 0 AND u.banned = 0`).bind(user.id).first<{ unread: number }>();
+        return json({ user: { id: user.id, name: user.name, avatar: user.avatar, admin: user.admin, unread: row?.unread ?? 0 } });
     }
     if (!user) return fail(401, 'signin');
     if (request.method === 'PUT' && action === 'name') return rename(request, env, user);
@@ -268,7 +318,9 @@ async function route(request: Request, url: URL, env: ReadyEnv, ctx: Context): P
     if (area === 'me') return me(request, parts[0], env, user);
     if (area === 'comments') return comments(request, url, parts, env, user, ctx);
     if (!user) return area === 'admin' ? fail(404, 'missing') : fail(401, 'signin');
-    return area === 'favorites' ? favorites(request, parts[0], env, user) : moderate(request, parts, env, user);
+    if (area === 'favorites') return favorites(request, parts[0], env, user);
+    if (area === 'notifications') return notifications(request, parts[0], env, user);
+    return moderate(request, parts, env, user);
 }
 
 /** Répond aux adresses des comptes ; null pour tout le reste du site. */

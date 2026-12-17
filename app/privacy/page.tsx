@@ -45,7 +45,7 @@ export default function PrivacyPage() {
                     An account is optional and reserved for people aged 15 or over. You sign in with Google, which only
                     sends us an account number. We never receive your email, real name, Google photo or password.
                     We keep a coded version of this number, the name and optional picture you choose, your favorites,
-                    your comments and the reports you send. Your name, picture and comments are public. Pictures are
+                    your comments, the replies you receive and the reports you send. Your name, picture and comments are public. Pictures are
                     resized in your browser, and details such as the place where a photo was taken are not sent. We use this data to provide the service
                     you asked for.
                 </p>
