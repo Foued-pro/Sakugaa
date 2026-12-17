@@ -8,7 +8,7 @@ export function clipLabel({ title, animators }: ClipCardData): string {
     return animators && animators !== title ? `${title} — ${animators}` : title;
 }
 
-export function ClipCard({ clip, priority = false }: { clip: ClipCardData; priority?: boolean }) {
+function ClipCard({ clip, priority = false }: { clip: ClipCardData; priority?: boolean }) {
     return (
         <Link
             href={`/clips/${clip.id}`}

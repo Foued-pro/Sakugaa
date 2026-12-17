@@ -5,7 +5,7 @@ import { LinkPending } from "@/components/link-pending";
 import type { FeaturedArtist } from "@/lib/featured-artists";
 import type { ClipCardData } from "@/app/type/sakugabooru";
 
-export interface AnimatorWithClip extends FeaturedArtist {
+interface AnimatorWithClip extends FeaturedArtist {
     count: number | null;
     clip: ClipCardData | null;
 }

@@ -19,7 +19,7 @@ Interface moderne pour Sakugabooru — disponible sur **[sakugaa.com](https://sa
 - **Next.js** (App Router) + TypeScript
 - **Tailwind CSS**
 - **Sakugabooru REST API**
-- **Cloudflare Pages** — domaine custom `sakugaa.com`
+- **Cloudflare Workers** (OpenNext) — domaine custom `sakugaa.com`
 
 ---
 
@@ -36,4 +36,4 @@ Interface moderne pour Sakugabooru — disponible sur **[sakugaa.com](https://sa
 ## Auteur
 
 **Foued Attar**  
-[GitHub](https://github.com/Foued-pro) · [sakugaa.com](https://sakugaa.com)
+[GitHub](https://github.com/foufouadi) · [sakugaa.com](https://sakugaa.com)
