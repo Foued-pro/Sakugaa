@@ -46,3 +46,6 @@ ERREUR.md
 /.open-next/
 /.wrangler/
 .dev.vars*
+
+# IDE
+/.idea/

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CookieSettingsButton } from "@/components/analytics-consent";
 import { Github, Linkedin, Mail } from "lucide-react";
 
 export function Footer() {
@@ -37,7 +38,7 @@ export function Footer() {
                                 <Linkedin className="h-5 w-5 text-muted-foreground group-hover:text-[#c4b5fd]" />
                             </a>
                             <a
-                                href="https://github.com/Foued-pro/"
+                                href="https://github.com/foufouadi/"
                                 aria-label="GitHub"
                                 target="_blank"
                                 rel="noopener noreferrer"
@@ -60,6 +61,7 @@ export function Footer() {
                     <p className="text-sm text-muted-foreground">
                         © {new Date().getFullYear()} Sakugaa. All rights reserved.
                     </p>
+                    <CookieSettingsButton />
                     <p className="text-sm text-muted-foreground flex items-center gap-1">
                         Designed & Developed by
                         <a

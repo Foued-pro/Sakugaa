@@ -10,7 +10,7 @@ Interface moderne pour Sakugabooru — disponible sur **[sakugaa.com](https://sa
 
 | Sakugabooru | Sakugaa |
 |-------------|---------|
-| ![Sakugabooru](./public/sakugabooru.png) | ![Sakugaa](./public/sakugaa.png) |
+| ![Sakugabooru](./docs/sakugabooru.png) | ![Sakugaa](./docs/sakugaa.png) |
 
 ---
 

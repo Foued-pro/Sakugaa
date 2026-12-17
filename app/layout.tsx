@@ -4,7 +4,7 @@ import { DM_Sans, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
-import Script from 'next/script';
+import { AnalyticsConsent } from "@/components/analytics-consent";
 
 const dmSans = DM_Sans({
     subsets: ["latin"],
@@ -62,23 +62,10 @@ export default function RootLayout({
             <link rel="preconnect" href="https://www.sakugabooru.com" />
         </head>
         <body className={`${dmSans.variable} ${instrumentSerif.variable} font-sans antialiased bg-background text-foreground bg-dot-pattern`}>
-        {/* Google Analytics - Sakugaa */}
-        <Script
-            src="https://www.googletagmanager.com/gtag/js?id=G-J55R47HKP4"
-            strategy="lazyOnload"
-        />
-        <Script id="google-analytics" strategy="lazyOnload">
-            {`
-        window.dataLayer = window.dataLayer || [];
-        function gtag(){window.dataLayer.push(arguments);}
-        gtag('js', new Date());
-        gtag('config', 'G-J55R47HKP4');
-    `}
-        </Script>
-
         <Navbar />
         {children}
         <Footer />
+        <AnalyticsConsent />
         </body>
         </html>
     );
