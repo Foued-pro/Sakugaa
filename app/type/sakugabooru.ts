@@ -11,6 +11,7 @@ export interface SakugabooruPost {
     file_url?: string;
     preview_url?: string;
     sample_url?: string;
+    jpeg_url?: string;
     rating: 's' | 'q' | 'e';
     width: number;
     height: number;
@@ -27,6 +28,7 @@ export interface ClipCardData {
     isVideo: boolean;
     videoSrc: string;
     poster: string;
+    explicit: boolean;
 }
 
 export interface ClipDetail extends ClipCardData {
@@ -47,4 +49,5 @@ export interface ClipDetail extends ClipCardData {
 export interface ArtistTag {
     name: string;
     count: number;
+    type?: number | string;
 }

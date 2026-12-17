@@ -7,9 +7,10 @@ import { usePathname } from "next/navigation"
 import { recordVisit } from "@/lib/nav-history"
 
 const navLinks = [
+    { name: "Home", href: "/", desc: "Featured cuts & search" },
     { name: "Clips", href: "/animations", desc: "Browse the full sakuga archive" },
-    { name: "Artists", href: "/artists", desc: "Discover talented animators" },
-    { name: "Community", href: "/community", desc: "Join the conversation" },
+    { name: "Animators", href: "/artists", desc: "Discover key animators" },
+    { name: "About", href: "/about", desc: "About Sakugaa" },
 ]
 
 export function Navbar() {
@@ -20,7 +21,7 @@ export function Navbar() {
     useEffect(() => { recordVisit() }, [pathname])
 
     useEffect(() => {
-        const onScroll = () => setScrolled(window.scrollY > 20)
+        const onScroll = () => setScrolled(window.scrollY > 16)
         onScroll()
         window.addEventListener('scroll', onScroll, { passive: true })
         return () => window.removeEventListener('scroll', onScroll)
@@ -43,28 +44,35 @@ export function Navbar() {
         <header>
             <nav
                 aria-label="Main"
-                className={`fixed top-0 left-0 right-0 z-[60] transition-[background-color,box-shadow] duration-300 ${
-                    scrolled || isOpen ? 'bg-white/95 shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)]' : 'bg-transparent'
+                className={`fixed top-0 left-0 right-0 z-[60] transition-[background-color,border-color] duration-200 ${
+                    scrolled || isOpen
+                        ? 'bg-background/88 backdrop-blur-md border-b border-white/[0.06]'
+                        : 'bg-transparent border-b border-transparent'
                 }`}
             >
-                <div className="mx-auto flex max-w-[1500px] items-center justify-between px-6 md:px-12 py-4 md:py-5">
-                    <Link href="/" onClick={close} className="group flex items-center gap-2">
-                        <span className="w-3 h-3 bg-[#c4b5fd] rounded-sm transition-[rotate] duration-300 group-hover:rotate-180" />
-                        <span className="text-2xl font-bold tracking-tight text-[#1a1a1a]">
-                            Sakug<span className="font-serif italic text-[#c4b5fd]">aa</span>
+                <div className="mx-auto max-w-[1480px] px-5 md:px-10 pt-4 pb-3 grid grid-cols-2 md:grid-cols-3 items-center">
+                    <Link href="/" onClick={close} className="group justify-self-start flex items-center gap-2 transition-transform duration-200 active:scale-95">
+                        <span className="text-xl font-bold tracking-[-0.04em] text-foreground">
+                            sakugaa
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-[10px] font-medium tracking-widest text-foreground/70 group-hover:text-foreground group-hover:border-white/25 transition-colors">
+                            作画
                         </span>
                     </Link>
 
-                    <div className="hidden items-center gap-1 md:flex bg-white/80 p-1.5 rounded-full border border-gray-100">
+                    <div className="hidden md:flex justify-self-center items-center gap-1 p-1 rounded-full bg-surface-muted/95 border border-white/[0.08]">
                         {navLinks.map((link) => {
-                            const active = pathname.startsWith(link.href)
+                            const active = link.href === '/' ? pathname === '/' : pathname.startsWith(link.href)
                             return (
                                 <Link
                                     key={link.name}
                                     href={link.href}
+                                    prefetch={link.href === '/animations' || link.href === '/artists' ? false : null}
                                     aria-current={active ? 'page' : undefined}
-                                    className={`px-6 py-2.5 rounded-full text-base font-medium transition-colors hover:bg-gray-100 hover:text-black ${
-                                        active ? 'text-black bg-gray-100' : 'text-gray-600'
+                                    className={`px-4 py-1.5 rounded-full text-sm font-medium border active:scale-95 transition-[transform,background-color,border-color,color] duration-200 ${
+                                        active
+                                            ? 'bg-[#2A2A35] text-foreground border-white/20 font-semibold shadow-xs'
+                                            : 'border-transparent text-foreground/75 hover:text-foreground hover:bg-white/[0.06]'
                                     }`}
                                 >
                                     {link.name}
@@ -73,38 +81,48 @@ export function Navbar() {
                         })}
                     </div>
 
-                    <button
-                        type="button"
-                        className="md:hidden w-11 h-11 -mr-1 flex items-center justify-center rounded-full bg-gray-100 border border-gray-200 text-[#1a1a1a]"
-                        onClick={() => setIsOpen(!isOpen)}
-                        aria-expanded={isOpen}
-                        aria-controls="mobile-menu"
-                        aria-label={isOpen ? "Close menu" : "Open menu"}
-                    >
-                        {isOpen ? <X size={18} /> : <Menu size={18} />}
-                    </button>
+                    <div className="justify-self-end flex items-center">
+                        <button
+                            type="button"
+                            className="md:hidden w-10 h-10 flex items-center justify-center rounded-full bg-surface-muted border border-border text-foreground"
+                            onClick={() => setIsOpen(!isOpen)}
+                            aria-expanded={isOpen}
+                            aria-controls="mobile-menu"
+                            aria-label={isOpen ? "Close menu" : "Open menu"}
+                        >
+                            {isOpen ? <X size={18} /> : <Menu size={18} />}
+                        </button>
+                    </div>
                 </div>
             </nav>
 
             {isOpen && (
-                <div id="mobile-menu" className="rise fixed top-0 left-0 right-0 z-50 md:hidden bg-white border-b border-gray-100 pt-24 pb-6 px-4">
-                    <div className="flex flex-col gap-1">
-                        {navLinks.map((link) => (
-                            <Link
-                                key={link.name}
-                                href={link.href}
-                                onClick={close}
-                                className="flex items-center justify-between px-4 py-4 rounded-2xl hover:bg-gray-50 transition-colors"
-                            >
-                                <span>
-                                    <span className="block text-lg font-bold text-[#1a1a1a]">{link.name}</span>
-                                    <span className="block text-sm text-gray-500 mt-0.5">{link.desc}</span>
-                                </span>
-                                <ArrowRight className="w-4 h-4 text-gray-400" aria-hidden="true" />
-                            </Link>
-                        ))}
+                <>
+                    <div
+                        aria-hidden="true"
+                        onClick={close}
+                        className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs md:hidden"
+                    />
+                    <div id="mobile-menu" className="rise fixed top-0 left-0 right-0 z-50 md:hidden bg-card border-b border-border rounded-b-3xl shadow-2xl pt-20 pb-6 px-4">
+                        <div className="flex flex-col gap-1">
+                            {navLinks.map((link) => (
+                                <Link
+                                    key={link.name}
+                                    href={link.href}
+                                    prefetch={link.href === '/animations' || link.href === '/artists' ? false : null}
+                                    onClick={close}
+                                    className="flex items-center justify-between px-4 py-3.5 rounded-2xl hover:bg-surface-muted transition-colors"
+                                >
+                                    <span>
+                                        <span className="block text-base font-bold text-foreground">{link.name}</span>
+                                        <span className="block text-xs text-muted-foreground mt-0.5">{link.desc}</span>
+                                    </span>
+                                    <ArrowRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                                </Link>
+                            ))}
+                        </div>
                     </div>
-                </div>
+                </>
             )}
         </header>
     )

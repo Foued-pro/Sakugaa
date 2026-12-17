@@ -29,46 +29,44 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
 export default async function ArtistsPage({ searchParams }: PageProps) {
     const page = await parsePage(searchParams);
     const artists = await getTopArtists(page, PER_PAGE);
-    const button = 'flex items-center gap-2 px-6 py-3 rounded-full text-sm font-bold transition-colors';
+    const pageBtn = 'group btn-smooth inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-medium border border-border bg-surface-muted text-foreground hover:border-white/30 hover:bg-white/[0.06]';
 
     return (
-        <main className="min-h-screen bg-white">
-            <div className="max-w-[1500px] mx-auto px-6 md:px-12 pt-28 md:pt-32 pb-20">
-                <h1 className="text-5xl md:text-7xl font-bold tracking-tighter leading-[0.95] text-[#1a1a1a]">Animators</h1>
-                <p className="text-lg text-gray-500 mt-5 mb-12 max-w-xl">The people behind the cuts, ranked by number of clips in the archive.</p>
+        <main className="min-h-screen bg-background text-foreground">
+            <div className="max-w-[1480px] mx-auto px-5 md:px-10 pt-32 pb-20">
+                <h1 className="text-4xl md:text-6xl font-bold tracking-tight leading-[1.02] text-foreground">Animators</h1>
+                <p className="text-base md:text-lg text-muted-foreground mt-4 mb-10 max-w-xl">The people behind the cuts, ranked by number of clips in the archive.</p>
 
                 {artists.length === 0 ? (
-                    <p className="text-gray-500">No animators on this page. <Link href="/artists" className="underline">Back to the first page</Link></p>
+                    <p className="text-muted-foreground">No animators on this page. <Link href="/artists" className="underline text-foreground">Back to the first page</Link></p>
                 ) : (
                     <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-10">
                         {artists.map(({ name, count }) => (
-                            <li key={name} className="border-b border-gray-100">
+                            <li key={name} className="border-b border-border">
                                 <Link href={artistHref(name)} prefetch={false} className="group flex items-center justify-between gap-4 py-4">
-                                    <span className="font-semibold text-lg text-[#1a1a1a] truncate group-hover:text-[#6d28d9] transition-colors">{prettyTag(name)}</span>
-                                    <span className="text-sm text-gray-500 shrink-0">{count.toLocaleString('en-US')} clips</span>
+                                    <span className="font-semibold text-base md:text-lg text-foreground truncate group-hover:text-white group-hover:translate-x-1 transition-[transform,color] duration-200">{prettyTag(name)}</span>
+                                    <span className="text-sm text-muted-foreground shrink-0">{count.toLocaleString('en-US')} clips</span>
                                 </Link>
                             </li>
                         ))}
                     </ul>
                 )}
 
-                <nav aria-label="Pagination" className="grid grid-cols-3 items-center mt-12">
-                    <div>
+                {(page > 1 || artists.length >= PER_PAGE - 1) && (
+                    <nav aria-label="Pagination" className="mt-10 flex items-center justify-center gap-2">
                         {page > 1 && (
-                            <Link href={pageHref(page - 1)} prefetch={false} className={`${button} w-fit border border-gray-200 hover:border-[#1a1a1a]`}>
-                                <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Previous
+                            <Link href={pageHref(page - 1)} prefetch={false} className={pageBtn}>
+                                <ArrowLeft className="w-3.5 h-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" aria-hidden="true" /> Previous
                             </Link>
                         )}
-                    </div>
-                    <span className="text-center text-gray-500">Page {page}</span>
-                    <div className="flex justify-end">
+                        <span className="px-3 text-xs font-medium text-muted-foreground">Page {page}</span>
                         {artists.length >= PER_PAGE - 1 && (
-                            <Link href={pageHref(page + 1)} prefetch={false} className={`${button} bg-[#1a1a1a] text-white hover:bg-black`}>
-                                Next <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                            <Link href={pageHref(page + 1)} prefetch={false} className={pageBtn}>
+                                Next <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
                             </Link>
                         )}
-                    </div>
-                </nav>
+                    </nav>
+                )}
             </div>
         </main>
     );

@@ -13,14 +13,17 @@ export default function LegalNoticePage() {
         <LegalPage title="Legal Notice" updated="December 17, 2026">
             <LegalSection title="Publisher">
                 <p>
-                    Sakugaa is an independent project published by Foued Attar, who is also its publication director.
-                    You can reach us through the <Link href="/contact" className={legalLink}>contact form</Link>.
+                    Sakugaa is an independent, non-commercial personal project published by Foued Attar, who is also its
+                    publication director (personal contact details are filed with the host in accordance with French LCEN
+                    Article 6-III-2). You can reach us through the{" "}
+                    <Link href="/contact" className={legalLink}>contact form</Link>.
                 </p>
             </LegalSection>
 
             <LegalSection title="Hosting">
                 <p>
-                    Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, United States —{" "}
+                    Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, United States — Phone:{" "}
+                    <a href="tel:+16503198930" className={legalLink}>+1 (650) 319-8930</a> —{" "}
                     <a href="https://www.cloudflare.com" target="_blank" rel="noopener noreferrer" className={legalLink}>cloudflare.com</a>
                 </p>
             </LegalSection>

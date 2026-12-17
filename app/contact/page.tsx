@@ -9,10 +9,10 @@ export const metadata: Metadata = {
 
 export default function ContactPage() {
     return (
-        <main className="min-h-screen bg-white pt-32 pb-24 px-6 md:px-12">
+        <main className="min-h-screen bg-background text-foreground pt-32 pb-24 px-5 md:px-10">
             <div className="max-w-xl mx-auto">
-                <h1 className="text-4xl md:text-5xl font-bold tracking-tight text-[#1a1a1a]">Contact</h1>
-                <p className="mt-4 text-gray-600 leading-relaxed">
+                <h1 className="text-4xl md:text-5xl font-bold tracking-tight text-foreground">Contact</h1>
+                <p className="mt-4 text-muted-foreground leading-relaxed">
                     Ask a question, report a problem or request the removal of a clip. For a removal, include the link to the clip.
                 </p>
                 <ContactForm />

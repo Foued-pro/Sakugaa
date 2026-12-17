@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 
 const HOVER_DELAY = 120;
 const SETTLE_DELAY = 250;
+const MAX_FRAME_WIDTH = 1280;
+const MAX_CONCURRENT_FRAMES = 4;
+const FRAME_TIMEOUT_MS = 5000;
 
 /**
  * Écrans tactiles : pas de survol, on lit donc automatiquement la carte la plus
@@ -15,6 +18,105 @@ const visible = new Set<Element>();
 let observer: IntersectionObserver | null = null;
 let current: Element | null = null;
 let settleTimer: ReturnType<typeof setTimeout> | undefined;
+
+type FrameJob = {
+    src: string;
+    cancelled: boolean;
+    onFrame: (source: HTMLCanvasElement) => void;
+};
+
+const renderedFrames = new Map<string, HTMLCanvasElement>();
+const frameQueue: FrameJob[] = [];
+let activeFrameJobs = 0;
+
+function extractVideoFrame(src: string): Promise<HTMLCanvasElement | null> {
+    return new Promise((resolve) => {
+        const video = document.createElement('video');
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = 'auto';
+
+        let done = false;
+        let seekTimer: ReturnType<typeof setTimeout> | undefined;
+        const cleanup = (result: HTMLCanvasElement | null) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            clearTimeout(seekTimer);
+            video.onloadeddata = null;
+            video.onseeked = null;
+            video.onerror = null;
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+            resolve(result);
+        };
+
+        const draw = () => {
+            const vw = video.videoWidth;
+            const vh = video.videoHeight;
+            if (!vw || !vh) return cleanup(null);
+            const scale = Math.min(1, MAX_FRAME_WIDTH / vw);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(vw * scale);
+            canvas.height = Math.round(vh * scale);
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return cleanup(null);
+            try {
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                cleanup(canvas);
+            } catch {
+                cleanup(null);
+            }
+        };
+
+        const timer = setTimeout(() => cleanup(null), FRAME_TIMEOUT_MS);
+        video.onerror = () => cleanup(null);
+        video.onloadeddata = () => {
+            if (Number.isFinite(video.duration) && video.duration > 0.25) {
+                seekTimer = setTimeout(draw, 500);
+                video.onseeked = () => {
+                    clearTimeout(seekTimer);
+                    draw();
+                };
+                video.currentTime = 0.1;
+            } else {
+                draw();
+            }
+        };
+        video.src = src;
+    });
+}
+
+function pumpFrameQueue() {
+    while (activeFrameJobs < MAX_CONCURRENT_FRAMES && frameQueue.length > 0) {
+        const job = frameQueue.shift()!;
+        if (job.cancelled) continue;
+        const cached = renderedFrames.get(job.src);
+        if (cached) {
+            job.onFrame(cached);
+            continue;
+        }
+        activeFrameJobs++;
+        extractVideoFrame(job.src)
+            .then((offscreen) => {
+                if (offscreen) {
+                    if (renderedFrames.size >= 60) {
+                        const oldest = renderedFrames.keys().next().value;
+                        if (oldest) renderedFrames.delete(oldest);
+                    }
+                    renderedFrames.set(job.src, offscreen);
+                    if (!job.cancelled) job.onFrame(offscreen);
+                }
+            })
+            .finally(() => {
+                activeFrameJobs--;
+                pumpFrameQueue();
+            });
+    }
+}
 
 function activateClosest() {
     const middle = window.innerHeight / 2;
@@ -126,12 +228,54 @@ interface ClipPreviewProps {
 }
 
 /**
- * Miniature légère. La vidéo n'existe dans la page (et sur le réseau) que
- * pendant le survol de la carte parente [data-clip-card].
+ * Miniature légère avec extraction HD de la première frame pour les cartes visibles.
+ * La vidéo animée n'existe dans la page que pendant le survol de la carte parente.
  */
 export function ClipPreview({ videoSrc, poster, alt, priority = false }: ClipPreviewProps) {
     const ref = useRef<HTMLDivElement>(null);
+    const canvasRef = useRef<HTMLCanvasElement>(null);
     const [active, setActive] = useState(false);
+    const [hdReady, setHdReady] = useState(false);
+
+    useEffect(() => {
+        const element = ref.current;
+        if (!element || !videoSrc || shouldSaveData()) return;
+
+        let job: FrameJob | null = null;
+        const paintFrame = (source: HTMLCanvasElement) => {
+            const target = canvasRef.current;
+            if (!target) return;
+            target.width = source.width;
+            target.height = source.height;
+            const ctx = target.getContext('2d');
+            if (!ctx) return;
+            try {
+                ctx.drawImage(source, 0, 0);
+                setHdReady(true);
+            } catch {
+                // Canvas indisponible
+            }
+        };
+
+        const frameObserver = new IntersectionObserver((entries) => {
+            if (!entries.some(e => e.isIntersecting)) return;
+            frameObserver.disconnect();
+            const cached = renderedFrames.get(videoSrc);
+            if (cached) {
+                paintFrame(cached);
+                return;
+            }
+            job = { src: videoSrc, cancelled: false, onFrame: paintFrame };
+            frameQueue.push(job);
+            pumpFrameQueue();
+        }, { rootMargin: '300px' });
+
+        frameObserver.observe(element);
+        return () => {
+            frameObserver.disconnect();
+            if (job) job.cancelled = true;
+        };
+    }, [videoSrc]);
 
     useEffect(() => {
         const element = ref.current;
@@ -170,14 +314,19 @@ export function ClipPreview({ videoSrc, poster, alt, priority = false }: ClipPre
                 <img
                     src={poster}
                     alt={alt}
-                    width={300}
-                    height={169}
+                    width={640}
+                    height={360}
                     loading={priority ? 'eager' : 'lazy'}
                     fetchPriority={priority ? 'high' : 'auto'}
                     decoding="async"
                     className="absolute inset-0 w-full h-full object-cover"
                 />
             )}
+            <canvas
+                ref={canvasRef}
+                aria-hidden="true"
+                className={`absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-300 ${hdReady ? 'opacity-100' : 'opacity-0'}`}
+            />
             {active && <PreviewVideo src={videoSrc} />}
         </div>
     );

@@ -8,18 +8,22 @@ const BASE = 'https://sakugaa.com';
 const DAY = 86_400;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-    const [artists, top, recent] = await Promise.all([
+    const [artists, topPage1, topPage2, recent] = await Promise.all([
         getTopArtists(1, 200).catch(() => []),
-        getClips('order:score rating:s', 1, 200, DAY).catch(() => []),
+        getClips('order:score rating:s', 1, 100, DAY).catch(() => []),
+        getClips('order:score rating:s', 2, 100, DAY).catch(() => []),
         getClips('rating:s', 1, 100, DAY).catch(() => []),
     ]);
-    const clipIds = new Set([...top, ...recent].map(c => c.id));
+    const clipIds = new Set([...topPage1, ...topPage2, ...recent].map(c => c.id));
 
     return [
         { url: BASE, changeFrequency: 'daily', priority: 1 },
         { url: `${BASE}/animations`, changeFrequency: 'daily', priority: 0.9 },
         { url: `${BASE}/artists`, changeFrequency: 'weekly', priority: 0.8 },
         { url: `${BASE}/about`, changeFrequency: 'yearly', priority: 0.3 },
+        { url: `${BASE}/contact`, changeFrequency: 'yearly', priority: 0.3 },
+        { url: `${BASE}/privacy`, changeFrequency: 'yearly', priority: 0.2 },
+        { url: `${BASE}/legal`, changeFrequency: 'yearly', priority: 0.2 },
         ...artists.map(a => ({ url: BASE + artistHref(a.name), changeFrequency: 'weekly' as const, priority: 0.7 })),
         ...[...clipIds].map(id => ({ url: `${BASE}/clips/${id}`, changeFrequency: 'monthly' as const, priority: 0.6 })),
     ];

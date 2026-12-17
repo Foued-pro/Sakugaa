@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Search, X } from "lucide-react";
 
@@ -19,7 +19,20 @@ export function TagSearch({ tags }: { tags: string[] }) {
     const [value, setValue] = useState('');
     const [suggestions, setSuggestions] = useState<string[]>([]);
     const [selected, setSelected] = useState(-1);
+    const tagsKey = tags.join(' ');
+    const [prevTagsKey, setPrevTagsKey] = useState(tagsKey);
     const latest = useRef('');
+
+    if (tagsKey !== prevTagsKey) {
+        setPrevTagsKey(tagsKey);
+        setValue('');
+        setSuggestions([]);
+        setSelected(-1);
+    }
+
+    useEffect(() => {
+        latest.current = '';
+    }, [tagsKey]);
 
     const go = (next: string[]) => {
         const query = next.length ? `?${new URLSearchParams({ search: next.join(' ') })}` : '';
@@ -71,13 +84,13 @@ export function TagSearch({ tags }: { tags: string[] }) {
     };
 
     return (
-        <div className="w-full lg:w-[500px] flex flex-col gap-3">
+        <div className="w-full lg:w-[500px] flex flex-col gap-5">
             <form
                 role="search"
                 className="relative"
                 onSubmit={(e) => { e.preventDefault(); add(suggestions[selected] ?? value); }}
             >
-                <Search className="absolute left-5 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-gray-400 pointer-events-none" aria-hidden="true" />
+                <Search className="absolute left-5 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-muted-foreground pointer-events-none" aria-hidden="true" />
                 <input
                     type="text"
                     role="combobox"
@@ -89,8 +102,8 @@ export function TagSearch({ tags }: { tags: string[] }) {
                     autoComplete="off"
                     autoCapitalize="none"
                     spellCheck={false}
-                    placeholder="Animator, series, technique..."
-                    className="w-full pl-12 pr-24 py-4 bg-gray-50 border border-gray-200 focus:border-[#8b5cf6] focus:bg-white rounded-full text-base text-[#1a1a1a] placeholder-gray-500 focus:outline-none transition-colors"
+                    placeholder="Search animator, series..."
+                    className="w-full pl-12 pr-24 py-3.5 bg-card border border-border focus:border-white/35 rounded-full text-base text-foreground placeholder:text-muted-foreground focus:outline-none transition-colors"
                     value={value}
                     onFocus={loadTags}
                     onChange={(e) => onChange(e.target.value)}
@@ -98,18 +111,18 @@ export function TagSearch({ tags }: { tags: string[] }) {
                     onBlur={() => setSuggestions([])}
                 />
                 {value && (
-                    <button type="button" onClick={reset} aria-label="Clear search" className="absolute inset-y-0 right-14 flex items-center px-2 text-gray-500 hover:text-gray-700">
+                    <button type="button" onClick={reset} aria-label="Clear search" className="absolute inset-y-0 right-14 flex items-center px-2 text-muted-foreground hover:text-foreground">
                         <X className="w-4 h-4" />
                     </button>
                 )}
-                <button type="submit" aria-label="Search" className="absolute top-1/2 -translate-y-1/2 right-2 w-10 h-10 bg-[#1a1a1a] text-white rounded-full hover:bg-black transition-colors flex items-center justify-center">
+                <button type="submit" aria-label="Search" className="group/btn absolute top-1/2 -translate-y-1/2 right-1.5 w-10 h-10 bg-[#262630] border border-white/15 text-foreground rounded-full hover:bg-[#323240] hover:border-white/30 hover:scale-105 active:scale-95 transition-[transform,background-color,border-color] duration-200 flex items-center justify-center">
                     {pending
-                        ? <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                        : <ArrowRight className="w-4 h-4" />}
+                        ? <span className="w-4 h-4 border-2 border-current/40 border-t-current rounded-full animate-spin" />
+                        : <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover/btn:translate-x-0.5" />}
                 </button>
 
                 {suggestions.length > 0 && (
-                    <ul id="tag-suggestions" role="listbox" className="absolute top-[calc(100%+8px)] left-0 right-0 bg-white border border-gray-200 rounded-2xl overflow-hidden z-50 p-1.5 shadow-lg">
+                    <ul id="tag-suggestions" role="listbox" className="absolute top-[calc(100%+8px)] left-0 right-0 bg-card border border-border rounded-2xl overflow-hidden z-50 p-1.5 shadow-2xl">
                         {suggestions.map((tag, i) => (
                             <li
                                 key={tag}
@@ -117,9 +130,9 @@ export function TagSearch({ tags }: { tags: string[] }) {
                                 role="option"
                                 aria-selected={i === selected}
                                 onMouseDown={(e) => { e.preventDefault(); add(tag); }}
-                                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-gray-700 cursor-pointer hover:bg-gray-50 ${i === selected ? 'bg-gray-100' : ''}`}
+                                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-foreground cursor-pointer hover:bg-surface-muted ${i === selected ? 'bg-surface-muted font-medium' : ''}`}
                             >
-                                <Search className="w-3.5 h-3.5 text-gray-400 shrink-0" aria-hidden="true" />
+                                <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
                                 {tag.replace(/_/g, ' ')}
                             </li>
                         ))}
@@ -128,21 +141,21 @@ export function TagSearch({ tags }: { tags: string[] }) {
             </form>
 
             {tags.length > 0 && (
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2.5">
                     {tags.map(tag => (
                         <button
                             key={tag}
                             type="button"
                             onClick={() => go(tags.filter(t => t !== tag))}
                             aria-label={`Remove ${tag.replace(/_/g, ' ')}`}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1a1a1a] text-white text-sm font-medium rounded-full hover:bg-black"
+                            className="btn-smooth inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#262630] border border-white/20 text-foreground text-sm font-medium rounded-full hover:bg-[#323240] hover:border-white/35"
                         >
                             {tag.replace(/_/g, ' ')}
                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                     ))}
                     {tags.length > 1 && (
-                        <button type="button" onClick={() => go([])} className="px-3 py-1.5 text-sm text-red-600 font-medium hover:text-red-700">
+                        <button type="button" onClick={() => go([])} className="px-3 py-1.5 text-sm text-rose-400 font-medium hover:text-rose-300">
                             Clear all
                         </button>
                     )}

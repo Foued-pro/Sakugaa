@@ -16,7 +16,7 @@ export function BackLink({ href, children }: { href: string; children: React.Rea
                 e.preventDefault();
                 router.back();
             }}
-            className="group inline-flex items-center gap-2 text-sm font-medium text-gray-500 hover:text-[#1a1a1a] transition-colors"
+            className="group inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
         >
             <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" aria-hidden="true" />
             {children}

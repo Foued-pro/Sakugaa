@@ -11,6 +11,12 @@ import type { ArtistTag, ClipCardData, ClipDetail, SakugabooruPost, TagType } fr
 const API = 'https://www.sakugabooru.com';
 const HEADERS = { 'User-Agent': 'Sakugaa/1.0 (https://sakugaa.com)' };
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov']);
+const IMAGE_FILE = /\.(?:jpe?g|png|webp|gif)(?:\?|$)/i;
+
+function bestPoster(post: SakugabooruPost): string {
+    const hiRes = [post.sample_url, post.jpeg_url, post.file_url].find((u): u is string => Boolean(u && IMAGE_FILE.test(u)));
+    return imageUrl(hiRes ?? post.preview_url);
+}
 
 export const PAGE_SIZE = 18;
 
@@ -61,7 +67,8 @@ function toCard(post: SakugabooruPost, types: TagTypes): ClipCardData {
         score: post.score,
         isVideo,
         videoSrc: isVideo ? videoUrl(post.file_url) : '',
-        poster: imageUrl(post.preview_url ?? post.sample_url),
+        poster: bestPoster(post),
+        explicit: post.rating === 'e',
     };
 }
 
@@ -99,14 +106,44 @@ export async function getTopArtists(page = 1, limit = 60): Promise<ArtistTag[]> 
 }
 
 /** Nombre réel de clips d'un animateur, ou null si l'API ne répond pas. */
-export async function getTagCount(tag: string): Promise<number | null> {
+export const getTagCount = cache(async (tag: string): Promise<number | null> => {
     try {
         const tags = await api<ArtistTag[]>('tag.json', { name: tag, limit: 50 }, 86400);
         return tags.find(t => t.name === tag)?.count ?? null;
     } catch {
         return null;
     }
-}
+});
+
+/**
+ * Résout un slug d'URL artiste (/artists/[id]) vers un vrai tag d'animateur Sakugabooru.
+ * Bloque les opérateurs de recherche (ex. `rating:e`, `-animated`) et gère les tags
+ * nativement à tirets comme `ryo-timo` en plus des slugs `yutaka-nakamura`.
+ */
+export const resolveArtist = cache(async (rawSlug: string): Promise<{ tag: string; count: number } | null> => {
+    let decoded: string;
+    try {
+        decoded = decodeURIComponent(rawSlug).trim();
+    } catch {
+        return null;
+    }
+    if (!decoded || decoded.length > 100 || /[:/\s~]/.test(decoded) || decoded.startsWith('-')) {
+        return null;
+    }
+
+    const normalized = decoded.toLowerCase();
+    const underscoreCandidate = normalized.replace(/-/g, '_');
+    const candidates = underscoreCandidate !== normalized ? [underscoreCandidate, normalized] : [normalized];
+
+    for (const candidate of candidates) {
+        const tags = await api<ArtistTag[]>('tag.json', { name: candidate, limit: 50 }, 86400);
+        const match = tags.find(
+            t => t.name === candidate && (t.type === 1 || t.type === 'artist') && t.name !== 'artist_unknown' && t.count > 0
+        );
+        if (match) return { tag: match.name, count: match.count };
+    }
+    return null;
+});
 
 export function daysAgo(days: number): string {
     return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);

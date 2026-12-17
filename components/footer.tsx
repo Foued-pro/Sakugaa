@@ -1,59 +1,23 @@
 import Link from "next/link";
 import { CookieSettingsButton } from "@/components/analytics-consent";
-import { Github } from "lucide-react";
 
 export function Footer() {
     return (
-        <footer className="border-t border-border bg-background pt-16 pb-8">
-            <div className="mx-auto max-w-7xl px-6">
-                <div className="grid gap-12 md:grid-cols-2 lg:grid-cols-4">
-
-                    <div className="col-span-1 lg:col-span-2">
-                        <h2 className="text-2xl font-bold tracking-tight text-foreground">Sakugaa</h2>
-                        <p className="mt-4 max-w-sm text-muted-foreground leading-relaxed">
-                            A platform dedicated to the art of Japanese animation.
-                            Discover, share, and celebrate the best moments of sakuga.
-                        </p>
-                        <a
-                            href="https://github.com/foufouadi/"
-                            aria-label="GitHub"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="group mt-6 flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card transition-colors hover:border-[#c4b5fd] hover:bg-[#c4b5fd]/10"
-                        >
-                            <Github className="h-5 w-5 text-muted-foreground group-hover:text-[#8b5cf6]" />
-                        </a>
-                    </div>
-
-                    <div>
-                        <h3 className="font-semibold text-foreground">Navigation</h3>
-                        <ul className="mt-4 space-y-3 text-sm text-muted-foreground">
-                            <li><Link href="/animations" className="hover:text-[#8b5cf6] transition-colors">Clips</Link></li>
-                            <li><Link href="/#trending" className="hover:text-[#8b5cf6] transition-colors">Trending</Link></li>
-                            <li><Link href="/artists" className="hover:text-[#8b5cf6] transition-colors">Artists</Link></li>
-                        </ul>
-                    </div>
-
-                    <div>
-                        <h3 className="font-semibold text-foreground">Information</h3>
-                        <ul className="mt-4 space-y-3 text-sm text-muted-foreground">
-                            <li><Link href="/about" className="hover:text-[#8b5cf6] transition-colors">About</Link></li>
-                            <li><Link href="/contact" className="hover:text-[#8b5cf6] transition-colors">Contact</Link></li>
-                            <li><Link href="/privacy" className="hover:text-[#8b5cf6] transition-colors">Privacy Policy</Link></li>
-                            <li><Link href="/legal" className="hover:text-[#8b5cf6] transition-colors">Legal Notice</Link></li>
-                        </ul>
-                    </div>
+        <footer className="mt-12 border-t border-white/[0.06] bg-background py-7">
+            <div className="mx-auto max-w-[1480px] px-5 md:px-10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
+                <div className="flex items-center gap-2.5">
+                    <span className="font-bold text-sm tracking-[-0.03em] text-foreground">sakugaa</span>
+                    <span>·</span>
+                    <span>© {new Date().getFullYear()} Foued Attar</span>
                 </div>
-
-                <div className="mt-16 border-t border-border pt-8 flex flex-col items-center justify-between gap-4 md:flex-row">
-                    <p className="text-sm text-muted-foreground">
-                        © {new Date().getFullYear()} Sakugaa. All rights reserved.
-                    </p>
+                <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+                    <Link href="/about" className="hover:text-foreground transition-colors">About</Link>
+                    <Link href="/contact" className="hover:text-foreground transition-colors">Contact</Link>
+                    <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy</Link>
+                    <Link href="/legal" className="hover:text-foreground transition-colors">Legal</Link>
                     <CookieSettingsButton />
-                    <p className="text-sm text-muted-foreground">
-                        Designed & Developed by <span className="font-medium text-foreground">Foued Attar</span>
-                    </p>
-                </div>
+                    <a href="https://github.com/foufouadi/sakugaa" target="_blank" rel="noopener noreferrer" className="hover:text-foreground transition-colors">GitHub</a>
+                </nav>
             </div>
         </footer>
     );

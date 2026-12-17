@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { ArrowLeft, ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { ClipGrid, ClipGridSkeleton } from '@/components/clip-card';
 import { TagSearch } from '@/components/tag-search';
 import { getClips, PAGE_SIZE, prettyTag } from '@/lib/sakuga';
@@ -33,12 +33,14 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
     const { tags, page } = await parse(searchParams);
     const subject = tags.map(prettyTag).join(', ');
     const suffix = page > 1 ? ` — Page ${page}` : '';
+    const canonicalTags = [...tags].sort();
     return {
         title: (subject ? `${subject} sakuga clips` : 'Browse all sakuga clips') + suffix,
         description: subject
             ? `Watch the best ${subject} sakuga: animation cuts from the Sakugabooru archive, with animator credits.`
             : 'Browse thousands of anime sakuga clips by animator, series or technique.',
-        alternates: { canonical: listHref(tags, page) },
+        alternates: { canonical: listHref(canonicalTags, page) },
+        ...(tags.length > 1 || page > 1 ? { robots: { index: false, follow: true } } : {}),
     };
 }
 
@@ -48,40 +50,38 @@ async function Results({ tags, page }: { tags: string[]; page: number }) {
     if (clips.length === 0) {
         return (
             <div className="text-center py-24">
-                <h2 className="text-2xl font-bold text-[#1a1a1a] mb-2">No clips found</h2>
-                <p className="text-gray-500 mb-8">
+                <h2 className="text-2xl font-bold text-foreground mb-2">No clips found</h2>
+                <p className="text-muted-foreground mb-8">
                     {page > 1 ? 'You have reached the end of this list.' : 'Try removing a tag, or pick a suggestion while typing.'}
                 </p>
-                <Link href={page > 1 ? listHref(tags) : '/animations'} className="inline-flex px-7 py-3.5 rounded-full bg-[#1a1a1a] text-white text-sm font-medium hover:bg-black transition-colors">
+                <Link href={page > 1 ? listHref(tags) : '/animations'} className="btn-smooth inline-flex px-7 py-3.5 rounded-full border border-white/15 bg-[#23232C] text-foreground text-sm font-semibold hover:bg-[#2E2E3A] hover:border-white/30">
                     {page > 1 ? 'Back to first page' : 'Browse all clips'}
                 </Link>
             </div>
         );
     }
 
-    const button = 'flex items-center gap-3 px-5 md:px-8 py-3.5 rounded-full font-bold text-sm md:text-base transition-colors';
+    const pageBtn = 'group btn-smooth inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-medium border border-border bg-surface-muted text-foreground hover:border-white/30 hover:bg-white/[0.06]';
     return (
         <>
             <ClipGrid clips={clips} priorityCount={3} />
-            <nav aria-label="Pagination" className="grid grid-cols-3 items-center mt-16 pt-10 border-t border-gray-100">
-                <div>
+            {(page > 1 || clips.length >= PAGE_SIZE) && (
+                <nav aria-label="Pagination" className="mt-10 flex items-center justify-center gap-2">
                     {page > 1 && (
-                        <Link href={listHref(tags, page - 1)} rel="prev" prefetch={false} className={`${button} w-fit border border-gray-200 hover:border-[#1a1a1a]`}>
-                            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+                        <Link href={listHref(tags, page - 1)} rel="prev" prefetch={false} className={pageBtn}>
+                            <ArrowLeft className="w-3.5 h-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" aria-hidden="true" />
                             Previous
                         </Link>
                     )}
-                </div>
-                <span className="text-center text-gray-500 text-base">Page {page}</span>
-                <div className="flex justify-end">
+                    <span className="px-3 text-xs font-medium text-muted-foreground">Page {page}</span>
                     {clips.length >= PAGE_SIZE && (
-                        <Link href={listHref(tags, page + 1)} rel="next" prefetch={false} className={`${button} bg-[#1a1a1a] text-white hover:bg-black`}>
+                        <Link href={listHref(tags, page + 1)} rel="next" prefetch={false} className={pageBtn}>
                             Next
-                            <ArrowRight className="w-5 h-5" aria-hidden="true" />
+                            <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
                         </Link>
                     )}
-                </div>
-            </nav>
+                </nav>
+            )}
         </>
     );
 }
@@ -90,24 +90,20 @@ export default async function AnimationsPage({ searchParams }: PageProps) {
     const { tags, page } = await parse(searchParams);
 
     return (
-        <main className="min-h-screen bg-white text-[#1a1a1a]">
-            <div className="pt-28 md:pt-32 pb-12 px-6 md:px-12 border-b border-gray-100">
-                <div className="max-w-[1500px] mx-auto">
-                    <div className="flex flex-col lg:flex-row items-start lg:items-end justify-between gap-8 mb-8">
+        <main className="min-h-screen bg-background text-foreground">
+            <div className="pt-32 pb-12 px-5 md:px-10">
+                <div className="max-w-[1480px] mx-auto">
+                    <div className="flex flex-col lg:flex-row items-start lg:items-end justify-between gap-6 mb-8">
                         <div>
-                            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gray-100 text-xs font-bold uppercase tracking-widest text-gray-500 mb-4">
-                                <Sparkles className="w-3 h-3 text-[#8b5cf6]" aria-hidden="true" />
-                                Sakuga Archive
-                            </div>
-                            <h1 className="text-5xl md:text-7xl font-bold tracking-tighter leading-[0.95]">
-                                {tags.length > 0 ? tags.map(prettyTag).join(', ') : <>Explore <br /><span className="text-gray-400">Collection.</span></>}
+                            <h1 className="text-4xl md:text-6xl font-bold tracking-tight leading-[1.02]">
+                                {tags.length > 0 ? tags.map(prettyTag).join(', ') : 'Explore clips'}
                             </h1>
                         </div>
                         <TagSearch tags={tags} />
                     </div>
 
-                    <div className="flex flex-wrap gap-2 md:gap-3 items-center">
-                        <span className="text-sm font-bold text-gray-500 mr-2">Popular:</span>
+                    <div className="flex flex-wrap gap-2.5 items-center mt-1">
+                        <span className="text-xs font-medium text-muted-foreground mr-1">Popular:</span>
                         {POPULAR_TAGS.map(tag => {
                             const active = tags.includes(tag);
                             return (
@@ -115,10 +111,10 @@ export default async function AnimationsPage({ searchParams }: PageProps) {
                                     key={tag}
                                     href={listHref(active ? tags.filter(t => t !== tag) : [...tags, tag])}
                                     prefetch={false}
-                                    className={`text-sm px-4 md:px-5 py-2 rounded-full transition-colors font-medium border ${
+                                    className={`btn-smooth text-xs px-3.5 py-1.5 rounded-full font-medium border ${
                                         active
-                                            ? 'bg-[#1a1a1a] text-white border-[#1a1a1a]'
-                                            : 'bg-white text-gray-600 border-gray-200 hover:border-gray-400 hover:text-[#1a1a1a]'
+                                            ? 'bg-[#2A2A35] text-foreground border-white/25'
+                                            : 'bg-card text-muted-foreground border-border hover:border-white/30 hover:text-foreground'
                                     }`}
                                 >
                                     {prettyTag(tag)}
@@ -129,7 +125,7 @@ export default async function AnimationsPage({ searchParams }: PageProps) {
                 </div>
             </div>
 
-            <div className="px-6 md:px-12 py-12 max-w-[1500px] mx-auto min-h-[60vh]">
+            <div className="px-5 md:px-10 pb-16 max-w-[1480px] mx-auto min-h-[60vh]">
                 <Suspense key={listHref(tags, page)} fallback={<ClipGridSkeleton />}>
                     <Results tags={tags} page={page} />
                 </Suspense>

@@ -89,20 +89,31 @@ gtag('config', '${GA_ID}');`}
 
     if (consent !== 'unset') return null;
 
-    const button = "h-11 flex-1 sm:flex-none px-6 rounded-full border border-[#1a1a1a] bg-white text-sm font-medium text-[#1a1a1a] hover:bg-gray-100 transition-colors";
     return (
-        <section aria-label="Cookie consent" className="fixed bottom-4 inset-x-4 z-40 mx-auto max-w-2xl rounded-2xl border border-gray-200 bg-white p-5 shadow-xl sm:flex sm:items-center sm:gap-6">
+        <section aria-label="Cookie consent" className="fixed bottom-4 inset-x-4 z-40 mx-auto max-w-2xl rounded-2xl border border-border bg-card p-5 shadow-2xl sm:flex sm:items-center sm:gap-6">
             <div>
-                <h2 className="font-semibold text-[#1a1a1a]">We value your privacy</h2>
-                <p className="mt-1 text-sm text-gray-600 leading-relaxed">
+                <h2 className="font-semibold text-foreground">We value your privacy</h2>
+                <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
                     We use cookies to analyze our traffic and improve your experience.
                     You can accept or decline them at any time.{" "}
-                    <Link href="/privacy" className="underline hover:text-[#1a1a1a]">Privacy policy</Link>
+                    <Link href="/privacy" className="underline text-foreground/90 hover:text-foreground">Privacy policy</Link>
                 </p>
             </div>
             <div className="mt-4 flex gap-3 sm:mt-0 sm:shrink-0">
-                <button type="button" onClick={() => saveConsent('denied')} className={button}>Decline</button>
-                <button type="button" onClick={() => saveConsent('granted')} className={button}>Accept</button>
+                <button
+                    type="button"
+                    onClick={() => saveConsent('denied')}
+                    className="btn-smooth h-10 flex-1 sm:flex-none px-5 rounded-full border border-border bg-surface-muted text-sm font-medium text-foreground hover:bg-white/10"
+                >
+                    Decline
+                </button>
+                <button
+                    type="button"
+                    onClick={() => saveConsent('granted')}
+                    className="btn-smooth h-10 flex-1 sm:flex-none px-5 rounded-full border border-white/20 bg-[#2A2A35] text-foreground text-sm font-semibold hover:bg-[#343442] hover:border-white/35"
+                >
+                    Accept
+                </button>
             </div>
         </section>
     );
@@ -110,7 +121,7 @@ gtag('config', '${GA_ID}');`}
 
 export function CookieSettingsButton() {
     return (
-        <button type="button" onClick={resetConsent} className="text-sm text-muted-foreground underline hover:text-foreground transition-colors">
+        <button type="button" onClick={resetConsent} className="text-xs text-muted-foreground hover:text-foreground transition-colors">
             Cookie settings
         </button>
     );
