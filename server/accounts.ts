@@ -218,14 +218,23 @@ async function moderate(request: Request, [kind, id = '', action]: string[], env
     // Même réponse qu'une adresse inconnue : rien n'indique que la modération est ici.
     if (!user.admin) return fail(404, 'missing');
     if (now() - user.since > ADMIN_SESSION) return fail(403, 'recent');
+    const columns = 'c.id, c.body, c.clip_id AS clipId, c.created_at AS createdAt, u.id AS userId, u.name, a.id AS avatar';
+    const own = (row: { userId: string }) => ({ ...row, own: row.userId === user.id });
+    if (request.method === 'GET' && kind === 'comments') {
+        const before = parseId(new URL(request.url).searchParams.get('before')) ?? 1e12;
+        const { results } = await env.DB.prepare(`
+            SELECT ${columns} FROM comments c JOIN users u ON u.id = c.user_id LEFT JOIN avatars a ON a.user_id = u.id
+            WHERE c.id < ? AND u.banned = 0 ORDER BY c.id DESC LIMIT ?`).bind(before, PAGE + 1).all<{ userId: string }>();
+        return json({ messages: results.slice(0, PAGE).map(own), more: results.length > PAGE });
+    }
     if (request.method === 'GET' && kind === 'reports') {
         const { results } = await env.DB.prepare(`
-            SELECT c.id, c.body, c.clip_id AS clipId, c.created_at AS createdAt, u.id AS userId, u.name, a.id AS avatar,
+            SELECT ${columns},
                    GROUP_CONCAT(DISTINCT r.reason) AS reasons, COUNT(*) AS count
             FROM reports r JOIN comments c ON c.id = r.comment_id JOIN users u ON u.id = c.user_id LEFT JOIN avatars a ON a.user_id = u.id
-            WHERE u.banned = 0 GROUP BY c.id ORDER BY count DESC, c.id DESC LIMIT 100`).all();
+            WHERE u.banned = 0 GROUP BY c.id ORDER BY count DESC, c.id DESC LIMIT 100`).all<{ userId: string }>();
         const blocked = await env.DB.prepare('SELECT id, name FROM users WHERE banned = 1 ORDER BY name LIMIT 200').all();
-        return json({ reports: results, blocked: blocked.results });
+        return json({ reports: results.map(own), blocked: blocked.results });
     }
     if (request.method !== 'POST') return fail(405, 'method');
     if (kind === 'comments' && action === 'keep') {
