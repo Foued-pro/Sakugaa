@@ -1,5 +1,6 @@
 import { UserRound } from "lucide-react";
 import { CARD_GRID } from "@/components/card-grid";
+import { CardFavorite } from "@/components/favorite-button";
 import { MediaCard } from "@/components/media-card";
 import type { ClipCardData } from "@/app/type/sakugabooru";
 
@@ -18,6 +19,7 @@ export function ClipCard({ clip, priority = false, className }: { clip: ClipCard
             score={clip.score}
             priority={priority}
             blurred={clip.explicit}
+            action={<CardFavorite clip={clip} />}
             {...(className && { className })}
         >
             {clip.explicit && (

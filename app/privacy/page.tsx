@@ -33,6 +33,13 @@ export default function PrivacyPage() {
                 <CookieSettingsButton />
             </LegalSection>
 
+            <LegalSection title="Favorites">
+                <p>
+                    The clips you add to your favorites are stored only in your browser. We never receive this list.
+                    Clearing your browser data deletes it.
+                </p>
+            </LegalSection>
+
             <LegalSection title="Contact form">
                 <p>
                     When you write to us, we receive your name, email address and message by email. We use them only to

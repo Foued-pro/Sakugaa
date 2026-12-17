@@ -9,6 +9,7 @@ import { ClipImageViewer } from '@/components/clip-image-viewer';
 import { ClipPlayer } from '@/components/clip-player';
 import { ClipTags } from '@/components/clip-tags';
 import { ClipVersions, CompareButton } from '@/components/clip-versions';
+import { FavoriteButton } from '@/components/favorite-button';
 import { ShareButton } from '@/components/share-button';
 import { DownloadButton } from '@/components/download-button';
 import { prepareFrames } from '@/lib/frames';
@@ -16,7 +17,7 @@ import { artistHref } from '@/lib/featured-artists';
 import { playerLink, readPlayerStart } from '@/lib/player-link';
 import { imageUrl } from '@/lib/proxy';
 import { getClip, getClips, prettyTag } from '@/lib/sakuga';
-import type { ClipDetail } from '@/app/type/sakugabooru';
+import type { ClipCardData, ClipDetail } from '@/app/type/sakugabooru';
 
 export const dynamic = 'force-dynamic';
 
@@ -103,6 +104,12 @@ export default async function ClipPage({ params, searchParams }: PageProps) {
         contentUrl: clip.videoSrc,
     };
 
+    // Seulement ce qu'il faut pour réafficher la carte.
+    const card: ClipCardData = {
+        id: clip.id, title: clip.title, animators: clip.animators, score: clip.score, isVideo: clip.isVideo,
+        videoSrc: clip.videoSrc, frame: clip.frame, poster: clip.poster, explicit: clip.explicit,
+    };
+
     return (
         <main className="min-h-screen bg-background text-foreground">
             {jsonLd && (
@@ -142,6 +149,7 @@ export default async function ClipPage({ params, searchParams }: PageProps) {
                             </div>
                             <div className="flex flex-wrap gap-2">
                                 {clip.versions.length > 0 && <CompareButton />}
+                                <FavoriteButton clip={card} />
                                 <ShareButton clipId={clip.id} title={clipLabel(clip)} isVideo={clip.isVideo} />
                                 <DownloadButton fileUrl={clip.fileUrl} clipId={clip.id} fileSize={clip.fileSize} ext={clip.ext} />
                             </div>

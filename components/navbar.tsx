@@ -1,6 +1,6 @@
 "use client"
 
-import { Menu, X, ArrowRight } from "lucide-react"
+import { Heart, Menu, X, ArrowRight } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -167,7 +167,18 @@ export function Navbar() {
                         })}
                     </div>
 
-                    <div className="justify-self-end flex items-center">
+                    <div className="justify-self-end flex items-center gap-2">
+                        <Link
+                            href="/favorites"
+                            prefetch={false}
+                            onClick={close}
+                            aria-label="Favorites"
+                            title="Favorites"
+                            aria-current={pathname === '/favorites' ? 'page' : undefined}
+                            className="btn-smooth w-10 h-10 flex items-center justify-center rounded-full bg-surface-muted border border-border text-foreground hover:border-white/35"
+                        >
+                            <Heart size={18} className={pathname === '/favorites' ? 'fill-current' : ''} aria-hidden="true" />
+                        </Link>
                         <button
                             type="button"
                             className="btn-smooth md:hidden w-10 h-10 flex items-center justify-center rounded-full bg-surface-muted border border-border text-foreground"
