@@ -83,18 +83,26 @@ function Side({ title, versions, selected, onSelect, playerRef, searching, src, 
                     </a>
                 )}
             </div>
-            {versions.length > 1 && !stacked && (
-                <ul className="flex gap-2 overflow-x-auto mt-3 pb-2">
-                    {versions.map(version => (
-                        <li key={version.id} className={`shrink-0 ${bare ? 'w-24 lg:w-32' : 'w-32'}`}>
-                            <button type="button" aria-pressed={version.id === selected.id} onClick={() => onSelect(version)} className={`w-full ${thumbnailClass(version.id === selected.id)}`}>
-                                <Thumbnail version={version} current={version.id === selected.id} />
-                            </button>
-                        </li>
-                    ))}
-                </ul>
-            )}
+            {!stacked && <VersionList versions={versions} selected={selected} onSelect={onSelect} className={bare ? 'hidden lg:flex' : 'flex'} />}
         </section>
+    );
+}
+
+interface VersionListProps { versions: ClipVersion[]; selected: ClipVersion; onSelect: (version: ClipVersion) => void; className?: string }
+
+/** Les autres versions d'un côté, à choisir. */
+function VersionList({ versions, selected, onSelect, className = 'flex' }: VersionListProps) {
+    if (versions.length < 2) return null;
+    return (
+        <ul className={`${className} gap-2 overflow-x-auto mt-3 pb-2`}>
+            {versions.map(version => (
+                <li key={version.id} className="shrink-0 w-32">
+                    <button type="button" aria-pressed={version.id === selected.id} onClick={() => onSelect(version)} className={`w-full ${thumbnailClass(version.id === selected.id)}`}>
+                        <Thumbnail version={version} current={version.id === selected.id} />
+                    </button>
+                </li>
+            ))}
+        </ul>
     );
 }
 
@@ -329,6 +337,17 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                     </div>
                 )}
             </div>
+            {/* Sur téléphone, les versions passent sous les deux vidéos : elles restent collées. */}
+            {bare && !stacked && (left.versions.length > 1 || right.versions.length > 1) && (
+                <div className="lg:hidden mt-6 space-y-4">
+                    {[{ side: left, clip: leftClip, select: setLeftClip }, { side: right, clip: rightClip, select: setRightClip }].map(({ side, clip, select }) => side.versions.length > 1 && (
+                        <div key={side.title}>
+                            <h3 className="text-sm font-bold text-foreground">Other versions: <span className="font-normal text-muted-foreground">{side.title}</span></h3>
+                            <VersionList versions={side.versions} selected={clip} onSelect={choose(select)} />
+                        </div>
+                    ))}
+                </div>
+            )}
             {stacked && !searching && (
                 <div className="w-full max-w-[min(100%,124vh)] mx-auto mt-3 mb-auto flex items-center gap-4">
                     <div className="flex-1 min-w-0">{linked && <SharedTimeline left={leftRef} right={rightRef} onScrub={pause} />}</div>
