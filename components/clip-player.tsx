@@ -39,6 +39,8 @@ interface ClipPlayerProps {
     start?: PlayerStart;
     /** Lecteur principal de la page : son bouton de partage est à côté de Download. */
     primary?: boolean;
+    /** Sans commandes : la vue superposée a les siennes. */
+    bare?: boolean;
 }
 
 type Region = { from: number; to: number };
@@ -78,7 +80,7 @@ export function SpeedPicker({ speed, onChange, className = '' }: { speed: number
  * temps précise. La cadence est mesurée pendant la lecture, car le fichier vient
  * d'un autre site et ne peut pas être analysé ici.
  */
-export function ClipPlayer({ ref, clipId, src, poster, width, height, title, start, primary = false }: ClipPlayerProps) {
+export function ClipPlayer({ ref, clipId, src, poster, width, height, title, start, primary = false, bare = false }: ClipPlayerProps) {
     const boxRef = useRef<HTMLDivElement>(null);
     const videoRef = useRef<HTMLVideoElement>(null);
     const sliderRef = useRef<HTMLInputElement>(null);
@@ -377,7 +379,7 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
                 className={`block w-full object-contain cursor-pointer ${fullscreen ? 'flex-1 min-h-0' : 'max-h-[72vh]'}`}
             />
 
-            <div className="shrink-0 bg-card border-t border-border px-3 sm:px-4 pt-3 pb-3">
+            <div className={`shrink-0 bg-card border-t border-border px-3 sm:px-4 pt-3 pb-3 ${bare ? 'hidden' : ''}`}>
                 <div className="relative">
                     <input
                         ref={sliderRef}

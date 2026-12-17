@@ -22,12 +22,12 @@ export function showProgress(root: HTMLElement | null, { percent, read, total, s
 }
 
 /** À la place du lecteur pendant la recherche : les images comparées y défilent. */
-export function MatchPreview({ poster }: { poster: string }) {
+export function MatchPreview({ poster, bare }: { poster: string; bare: boolean }) {
     return (
         <div aria-hidden="true" className="relative">
             <img src={poster} alt="" className="block w-full aspect-video object-contain" />
             <canvas width={854} height={480} className="absolute inset-x-0 top-0 w-full aspect-video" />
-            <div className="h-32 sm:h-[5.25rem]" />
+            {!bare && <div className="h-32 sm:h-[5.25rem]" />}
         </div>
     );
 }

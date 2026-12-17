@@ -1,8 +1,10 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "lucide-react";
+import { ArrowLeftRight, ChevronLeft, ChevronRight, Columns2, Layers2, Pause, Play, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { ClipPlayer, iconButton, SpeedPicker, type ClipPlayerHandle } from "@/components/clip-player";
+import { LEFT_OF_CUT, moveCut, Reveal, RIGHT_OF_CUT } from "@/components/reveal";
+import { SharedTimeline } from "@/components/shared-timeline";
 import { HoldButton } from "@/components/hold-button";
 import { caption, Thumbnail, thumbnailClass } from "@/components/clip-thumbnail";
 import { MatchPreview, MatchProgressBar, showProgress } from "@/components/match-progress";
@@ -25,6 +27,12 @@ interface SideProps {
     searching: boolean;
     src: string;
     startTime: number;
+    /** Vue superposée : les deux côtés occupent la même place, sans titre ni vignettes. */
+    stacked: boolean;
+    /** Les commandes du lecteur sont remplacées par celles des deux vidéos. */
+    bare: boolean;
+    /** Partie visible de ce côté, pour celui qui est posé au-dessus. */
+    clip?: string | undefined;
 }
 
 /** Attend d'avoir de quoi lire : lancer un côté avant l'autre casserait le calage. */
@@ -33,16 +41,16 @@ function ready(video: HTMLVideoElement): Promise<void> {
     return new Promise(resolve => video.addEventListener('canplay', () => resolve(), { once: true }));
 }
 
-function Side({ title, versions, selected, onSelect, playerRef, searching, src, startTime }: SideProps) {
+function Side({ title, versions, selected, onSelect, playerRef, searching, src, startTime, stacked, bare, clip }: SideProps) {
     return (
-        <section className="min-w-0">
-            <h3 className="flex items-baseline gap-2 mb-3 font-bold text-foreground">
+        <section className={`min-w-0 ${stacked ? '[grid-area:1/1]' : ''}`} style={clip ? { clipPath: clip, zIndex: 1 } : undefined}>
+            <h3 className={stacked ? 'sr-only' : 'flex items-baseline gap-2 mb-3 font-bold text-foreground'}>
                 <span className="shrink-0">{title}</span>
                 <span className="min-w-0 text-sm font-normal text-muted-foreground truncate">{caption(selected) !== title && caption(selected)}</span>
             </h3>
-            <div className={`rounded-2xl overflow-hidden border border-border ${selected.isVideo ? 'bg-black' : ''}`}>
+            <div className={`rounded-2xl overflow-hidden border border-border ${selected.isVideo || stacked ? 'bg-black' : ''}`}>
                 {selected.isVideo && searching ? (
-                    <MatchPreview poster={selected.frame || selected.poster} />
+                    <MatchPreview poster={selected.frame || selected.poster} bare={bare} />
                 ) : selected.isVideo ? (
                     <ClipPlayer
                         key={src}
@@ -54,6 +62,7 @@ function Side({ title, versions, selected, onSelect, playerRef, searching, src, 
                         height={9}
                         title={`${selected.title}, ${caption(selected)}`}
                         start={{ time: startTime }}
+                        bare={bare}
                     />
                 ) : (
                     <a href={selected.imageSrc} target="_blank" rel="noopener noreferrer" title="Open the full image">
@@ -61,7 +70,7 @@ function Side({ title, versions, selected, onSelect, playerRef, searching, src, 
                     </a>
                 )}
             </div>
-            {versions.length > 1 && (
+            {versions.length > 1 && !stacked && (
                 <ul className="flex gap-2 overflow-x-auto mt-3 pb-2">
                     {versions.map(version => (
                         <li key={version.id} className="shrink-0 w-32">
@@ -90,6 +99,9 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     const rightRef = useRef<ClipPlayerHandle>(null);
     const [leftClip, setLeftClip] = useState(left.initial);
     const [rightClip, setRightClip] = useState(right.initial);
+    const [stacked, setStacked] = useState(false);
+    const stageRef = useRef<HTMLDivElement>(null);
+    const cutRef = useRef<HTMLInputElement>(null);
     const [playing, setPlaying] = useState(false);
     const [speed, setSpeed] = useState(1);
 
@@ -228,6 +240,24 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         rightRef.current?.setSpeed(value);
     };
 
+    /** Montre entièrement l'une des deux versions, puis l'autre. */
+    const swap = useCallback(() => {
+        const input = cutRef.current;
+        if (!input) return;
+        const next = Number(input.value) >= 50 ? 0 : 100;
+        input.value = String(next);
+        moveCut(stageRef.current, next);
+    }, []);
+
+    useEffect(() => {
+        if (!stacked) return;
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key.toLowerCase() === 'x' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) swap();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [stacked, swap]);
+
     // Au clavier, les flèches et la barre d'espace pilotent les deux côtés.
     useEffect(() => {
         if (!linked) return;
@@ -251,12 +281,42 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         select(version);
     };
 
+    const bare = stacked && linked;
+    // Une image fixe passe au-dessus : les commandes de la vidéo, dessous, restent entières.
+    const leftOnTop = !leftClip.isVideo && rightClip.isVideo;
+    const views = [
+        { label: 'Side by side', icon: Columns2, value: false },
+        { label: 'One screen', icon: Layers2, value: true },
+    ];
+
     return (
         <div ref={rootRef} className="flex-1 flex flex-col">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 my-auto">
-                <Side title={left.title} versions={left.versions} selected={leftClip} onSelect={choose(setLeftClip)} playerRef={leftRef} searching={searching} src={leftSrc} startTime={MIDDLE_OF_FIRST_FRAME + Math.max(0, -gap)} />
-                <Side title={right.title} versions={right.versions} selected={rightClip} onSelect={choose(setRightClip)} playerRef={rightRef} searching={searching} src={rightSrc} startTime={MIDDLE_OF_FIRST_FRAME + Math.max(0, gap)} />
+            <div role="group" aria-label="View" className="self-center flex p-1 mb-6 rounded-full bg-surface-muted border border-border">
+                {views.map(({ label, icon: Icon, value }) => (
+                    <button key={label} type="button" aria-pressed={stacked === value} onClick={() => { moveCut(stageRef.current, 50); setStacked(value); }} className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold touch-manipulation transition-colors duration-200 ${stacked === value ? 'bg-white/15 text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
+                        <Icon size={16} aria-hidden="true" />
+                        {label}
+                    </button>
+                ))}
             </div>
+            <div ref={stageRef} className={stacked ? `grid grid-cols-1 w-full max-w-[min(100%,124vh)] mx-auto mt-auto ${searching ? 'mb-auto' : ''}` : 'grid grid-cols-1 lg:grid-cols-2 gap-6 my-auto'}>
+                <Side title={left.title} versions={left.versions} selected={leftClip} onSelect={choose(setLeftClip)} playerRef={leftRef} searching={searching} src={leftSrc} startTime={MIDDLE_OF_FIRST_FRAME + Math.max(0, -gap)} stacked={stacked} bare={bare} clip={stacked && leftOnTop ? LEFT_OF_CUT : undefined} />
+                <Side title={right.title} versions={right.versions} selected={rightClip} onSelect={choose(setRightClip)} playerRef={rightRef} searching={searching} src={rightSrc} startTime={MIDDLE_OF_FIRST_FRAME + Math.max(0, gap)} stacked={stacked} bare={bare} clip={stacked && !leftOnTop ? RIGHT_OF_CUT : undefined} />
+                {stacked && !searching && (
+                    <div className="relative z-[2] self-start [grid-area:1/1] aspect-video">
+                        <Reveal box={stageRef} input={cutRef} left={left.title} right={right.title} />
+                    </div>
+                )}
+            </div>
+            {stacked && !searching && (
+                <div className="w-full max-w-[min(100%,124vh)] mx-auto mt-3 mb-auto flex items-center gap-4">
+                    <div className="flex-1 min-w-0">{linked && <SharedTimeline left={leftRef} right={rightRef} onScrub={pause} />}</div>
+                    <button type="button" onClick={swap} title="Switch between both versions (x)" className="btn-smooth shrink-0 flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold bg-foreground text-background hover:bg-white">
+                        <ArrowLeftRight size={16} aria-hidden="true" />
+                        Switch
+                    </button>
+                </div>
+            )}
 
             {linked && (
                 <div className="sticky bottom-0 z-10 mt-6 flex flex-col items-center gap-2">
