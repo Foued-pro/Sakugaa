@@ -40,6 +40,16 @@ interface ClipPlayerProps {
 
 type Region = { from: number; to: number };
 
+/**
+ * Instant de l'image dans le clip. Quand la vidéo reboucle, Firefox continue de
+ * compter (5,9 s sur un clip de 5,6 s) : on retire les tours déjà joués.
+ */
+function withinClip(mediaTime: number, video: HTMLVideoElement): number {
+    if (!(mediaTime >= video.duration)) return mediaTime;
+    const turns = Math.round((mediaTime - video.currentTime) / video.duration);
+    return Math.max(0, mediaTime - turns * video.duration);
+}
+
 export function SpeedPicker({ speed, onChange, className = '' }: { speed: number; onChange: (speed: number) => void; className?: string }) {
     return (
         <div role="group" aria-label="Playback speed" className={`flex p-1 rounded-full bg-surface-muted border border-border ${className}`}>
@@ -180,7 +190,8 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
         let frameRequest = 0;
         const precise = 'requestVideoFrameCallback' in video;
 
-        const onFrame: VideoFrameRequestCallback = (_, { mediaTime }) => {
+        const onFrame: VideoFrameRequestCallback = (_, metadata) => {
+            const mediaTime = withinClip(metadata.mediaTime, video);
             if (!video.paused && previous !== null) {
                 const gap = mediaTime - previous;
                 if (gap > 0.005 && gap < 0.2) {
