@@ -9,6 +9,9 @@ import { DEFAULT_FRAME_DURATION, refineFrameDuration } from "@/lib/frame-rate";
 
 const SPEEDS = [1, 0.5, 0.25, 0.1];
 const SAMPLES = 48;
+/** Un chargement raté l'est souvent pour un instant : on réessaie avant de le dire. */
+const MAX_RETRIES = 2;
+const RETRY_DELAY_MS = 800;
 /** Passage proposé au départ : au moins une seconde, et assez large pour saisir les poignées. */
 const loopLength = (total: number) => Math.max(1, total * 0.1);
 
@@ -100,6 +103,10 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
     const queued = useRef<number | null>(null);
     const resume = useRef(false);
 
+    /** Lecture voulue : un chargement raté met la vidéo en pause sans prévenir. */
+    const wanted = useRef(startTime === undefined);
+    const retries = useRef(0);
+    const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const [failed, setFailed] = useState(false);
     const [playing, setPlaying] = useState(startTime === undefined);
     const [looping, setLooping] = useState(Boolean(start?.loop));
@@ -187,11 +194,46 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
         };
     }, [fullscreen]);
 
+    /** Recharge la vidéo là où elle en était. */
+    const reload = useCallback(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        clearTimeout(retryTimer.current);
+        setFailed(false);
+        const moment = target.current ?? shown.current;
+        const { playbackRate } = video;
+        video.addEventListener('loadedmetadata', () => {
+            video.playbackRate = playbackRate;
+            if (moment <= 0) return;
+            if (!wanted.current) {
+                video.pause();
+                seek(moment);
+            } else {
+                video.currentTime = moment;
+                video.play().catch(() => undefined);
+            }
+        }, { once: true });
+        // Adresse différente : le navigateur ne ressort pas le chargement raté de son cache.
+        if (src.startsWith('blob:')) video.load();
+        else video.src = `${src}${src.includes('?') ? '&' : '?'}retry=${Date.now()}`;
+    }, [seek, src]);
+
+    const onFailure = useCallback(() => {
+        clearTimeout(retryTimer.current);
+        if (retries.current >= MAX_RETRIES) return setFailed(true);
+        retries.current++;
+        retryTimer.current = setTimeout(reload, RETRY_DELAY_MS * retries.current);
+    }, [reload]);
+
+    useEffect(() => {
+        // L'erreur a pu survenir avant que React ne prenne la main sur la page.
+        if (videoRef.current?.error) onFailure();
+        return () => clearTimeout(retryTimer.current);
+    }, [onFailure]);
+
     useEffect(() => {
         const video = videoRef.current;
         if (!video) return;
-        // Ces événements ont pu survenir avant que React ne prenne la main sur la page.
-        if (video.error) setFailed(true);
 
         let loopTimer: ReturnType<typeof setTimeout> | undefined;
         const backToLoop = () => {
@@ -247,9 +289,13 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
             target.current = null;
             queued.current = null;
             previous = null;
+            wanted.current = true;
             setPlaying(true);
         };
-        const onPause = () => setPlaying(false);
+        const onPause = () => {
+            wanted.current = false;
+            setPlaying(false);
+        };
         const onSeeked = () => {
             if (queued.current === null) return;
             const time = queued.current;
@@ -370,15 +416,6 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
         return () => window.removeEventListener('keydown', onKey);
     }, [step, togglePlay, toggleFullscreen]);
 
-    if (failed) {
-        return (
-            <div className="aspect-video w-full flex flex-col items-center justify-center gap-4 text-center text-white p-6">
-                <p>This video could not be played here.</p>
-                <a href={src} target="_blank" rel="noopener noreferrer" className="underline">Open the file on Sakugabooru</a>
-            </div>
-        );
-    }
-
     return (
         <div ref={boxRef} onPointerDown={event => { keyboardOwner = event.currentTarget; }} className={`@container flex flex-col bg-black ${fullscreen ? 'fixed inset-0 z-[100] m-0 p-0 border-0 w-full h-dvh max-w-none max-h-none overflow-hidden text-foreground touch-pinch-zoom' : ''}`}>
             <video
@@ -392,10 +429,18 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
                 preload="auto"
                 aria-label={title}
                 onClick={togglePlay}
-                onError={() => setFailed(true)}
+                onError={onFailure}
                 style={fullscreen ? undefined : { aspectRatio: width && height ? `${width} / ${height}` : '16 / 9' }}
                 className={`block w-full object-contain cursor-pointer ${fullscreen ? 'flex-1 min-h-0' : 'max-h-[72vh]'}`}
             />
+
+            {failed && (
+                <div role="alert" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3 p-4 text-sm text-white">
+                    <p>This video could not be loaded.</p>
+                    <button type="button" onClick={() => { retries.current = 0; reload(); }} className="btn-smooth px-5 py-2 rounded-full bg-foreground text-background font-semibold hover:bg-white">Try again</button>
+                    <a href={src} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">Open the file</a>
+                </div>
+            )}
 
             <div className={`shrink-0 bg-card border-t border-border px-3 sm:px-4 pt-3 pb-3 ${bare ? 'hidden' : ''}`}>
                 <div className="relative">
