@@ -39,13 +39,13 @@ export default function LegalNoticePage() {
 
             <LegalSection title="Comments" id="comments">
                 <p>
-                    You are responsible for what you write. Comments must be about the clip and respect other people:
-                    no insults, hate, harassment, personal information, spam, sexual content or anything illegal.
+                    You are responsible for what you write and for your name and picture. Comments must be about the clip and respect other people:
+                    no insults, hate, harassment, personal information, spam, sexual content or anything illegal. The same rules apply to names and pictures.
                 </p>
                 <p>
                     Anyone can report a comment with its Report button or through the{" "}
                     <Link href="/contact" className={legalLink}>contact form</Link>. Reports are reviewed by a person. We may
-                    remove a comment or block an account that breaks these rules. If you think we made a mistake, write to
+                    remove a comment or picture, or block an account that breaks these rules. If you think we made a mistake, write to
                     us and we will look at it again.
                 </p>
             </LegalSection>

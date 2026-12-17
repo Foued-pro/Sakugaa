@@ -8,6 +8,7 @@ import { CONTAINER } from "@/components/card-grid"
 import { HoverLink } from "@/components/hover-link"
 import { PendingLabel } from "@/components/link-pending"
 import { LogoMark } from "@/components/logo-mark"
+import { Avatar } from "@/components/avatar"
 import { useAccount } from "@/lib/account"
 import { recordVisit } from "@/lib/nav-history"
 
@@ -188,9 +189,9 @@ export function Navbar() {
                             aria-label={account ? 'Account' : 'Sign in'}
                             title={account ? 'Account' : 'Sign in'}
                             aria-current={pathname === '/account' ? 'page' : undefined}
-                            className="btn-smooth w-10 h-10 flex items-center justify-center rounded-full bg-surface-muted border border-border text-foreground text-sm font-bold uppercase hover:border-white/35"
+                            className="btn-smooth w-10 h-10 flex items-center justify-center rounded-full bg-surface-muted border border-border text-foreground overflow-hidden hover:border-white/35"
                         >
-                            {account?.name?.[0] ?? <UserRound size={18} aria-hidden="true" />}
+                            {account ? <Avatar avatar={account.avatar} name={account.name} className="w-full h-full text-sm" /> : <UserRound size={18} aria-hidden="true" />}
                         </Link>
                         <button
                             type="button"

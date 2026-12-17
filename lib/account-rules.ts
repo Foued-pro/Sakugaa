@@ -1,6 +1,9 @@
 /** Règles communes au navigateur et au serveur ; seul le serveur fait foi. */
 export const COMMENT_MAX = 1000;
 export const MAX_FAVORITES = 1000;
+/** Côté de la photo de profil, en pixels, et poids maximal. */
+export const AVATAR_SIZE = 160;
+export const AVATAR_MAX_BYTES = 40_000;
 export const REPORT_REASONS = { spam: 'Spam', harassment: 'Harassment or hate', illegal: 'Illegal content', other: 'Something else' } as const;
 export type ReportReason = keyof typeof REPORT_REASONS;
 

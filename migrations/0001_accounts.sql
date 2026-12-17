@@ -18,6 +18,13 @@ CREATE TABLE sessions (
 CREATE INDEX sessions_user ON sessions(user_id);
 CREATE INDEX sessions_expiry ON sessions(expires_at);
 
+CREATE TABLE avatars (
+    -- Sert d'adresse publique : elle ne révèle pas l'identifiant du compte.
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    image BLOB NOT NULL
+);
+
 CREATE TABLE favorites (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     clip_id INTEGER NOT NULL,

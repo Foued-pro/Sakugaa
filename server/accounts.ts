@@ -6,11 +6,12 @@
  */
 import { MAX_FAVORITES, parseComment, parseName, REPORT_REASONS } from '../lib/account-rules';
 import { rateLimitKey } from '../lib/rate-limit';
+import { saveAvatar, serveAvatar } from './avatar';
 import { allowed, isReady, siteOrigin, type AccountEnv, type ReadyEnv } from './env';
 import { finishLogin, startLogin } from './google';
 import { clearedCookies, currentUser, now, type SessionUser } from './session';
 
-const ROUTES = /^\/api\/(auth|me|favorites|comments|admin)(\/|$)/;
+const ROUTES = /^\/api\/(auth|me|avatar|favorites|comments|admin)(\/|$)/;
 const MAX_BODY = 1_000_000;
 const PAGE = 20;
 const COMMENTS_PER_DAY = 50;
@@ -111,11 +112,11 @@ async function listComments(url: URL, env: ReadyEnv, user: SessionUser | null): 
     const clip = parseId(url.searchParams.get('clip'));
     if (!clip) return fail(400, 'invalid');
     const { results } = await env.DB.prepare(`
-        SELECT c.id, c.body, c.created_at AS createdAt, u.name, c.user_id = ?1 AS mine
-        FROM comments c JOIN users u ON u.id = c.user_id
+        SELECT c.id, c.body, c.created_at AS createdAt, u.name, a.id AS avatar, c.user_id = ?1 AS mine
+        FROM comments c JOIN users u ON u.id = c.user_id LEFT JOIN avatars a ON a.user_id = u.id
         WHERE c.clip_id = ?2 AND c.id < ?3 AND u.banned = 0 ORDER BY c.id DESC LIMIT ?4`)
         .bind(user?.id ?? '', clip, parseId(url.searchParams.get('before')) ?? 1e12, PAGE + 1)
-        .all<{ id: number; body: string; createdAt: number; name: string; mine: number }>();
+        .all<{ id: number; body: string; createdAt: number; name: string; avatar: string | null; mine: number }>();
     return json({ comments: results.slice(0, PAGE).map(row => ({ ...row, mine: row.mine === 1 })), more: results.length > PAGE });
 }
 
@@ -131,7 +132,7 @@ async function writeComment(request: Request, env: ReadyEnv, user: SessionUser):
         WHERE (SELECT COUNT(*) FROM comments WHERE user_id = ?2 AND created_at > ?5) < ?6 RETURNING id`)
         .bind(clip, user.id, text, now(), now() - 86_400, COMMENTS_PER_DAY).first<{ id: number }>();
     if (!row) return fail(429, 'slow');
-    return json({ comment: { id: row.id, body: text, createdAt: now(), name: user.name, mine: true } }, 201);
+    return json({ comment: { id: row.id, body: text, createdAt: now(), name: user.name, avatar: user.avatar, mine: true } }, 201);
 }
 
 async function report(request: Request, id: number, env: ReadyEnv, user: SessionUser, ctx: Context): Promise<Response> {
@@ -176,9 +177,9 @@ async function moderate(request: Request, [kind, id = '', action]: string[], env
     if (now() - user.since > ADMIN_SESSION) return fail(403, 'recent');
     if (request.method === 'GET' && kind === 'reports') {
         const { results } = await env.DB.prepare(`
-            SELECT c.id, c.body, c.clip_id AS clipId, c.created_at AS createdAt, u.id AS userId, u.name,
+            SELECT c.id, c.body, c.clip_id AS clipId, c.created_at AS createdAt, u.id AS userId, u.name, a.id AS avatar,
                    GROUP_CONCAT(DISTINCT r.reason) AS reasons, COUNT(*) AS count
-            FROM reports r JOIN comments c ON c.id = r.comment_id JOIN users u ON u.id = c.user_id
+            FROM reports r JOIN comments c ON c.id = r.comment_id JOIN users u ON u.id = c.user_id LEFT JOIN avatars a ON a.user_id = u.id
             WHERE u.banned = 0 GROUP BY c.id ORDER BY count DESC, c.id DESC LIMIT 100`).all();
         return json({ reports: results });
     }
@@ -187,6 +188,8 @@ async function moderate(request: Request, [kind, id = '', action]: string[], env
         await env.DB.prepare('DELETE FROM reports WHERE comment_id = ?').bind(parseId(id)).run();
     } else if (kind === 'comments' && action === 'remove') {
         await env.DB.prepare('DELETE FROM comments WHERE id = ?').bind(parseId(id)).run();
+    } else if (kind === 'users' && action === 'avatar') {
+        await env.DB.prepare('DELETE FROM avatars WHERE user_id = ?').bind(id).run();
     } else if (kind === 'users' && action === 'ban' && id !== user.id) {
         await env.DB.batch([
             env.DB.prepare('UPDATE users SET banned = 1 WHERE id = ?').bind(id),
@@ -212,13 +215,22 @@ async function rename(request: Request, env: ReadyEnv, user: SessionUser): Promi
 
 async function me(request: Request, action: string | undefined, env: ReadyEnv, user: SessionUser | null): Promise<Response> {
     if (request.method === 'GET') {
-        return user ? json({ user: { id: user.id, name: user.name, admin: user.admin } }) : json({ user: null }, 200, clearedCookies());
+        return user ? json({ user: { id: user.id, name: user.name, avatar: user.avatar, admin: user.admin } }) : json({ user: null }, 200, clearedCookies());
     }
     if (!user) return fail(401, 'signin');
     if (request.method === 'PUT' && action === 'name') return rename(request, env, user);
+    if (request.method === 'PUT' && action === 'avatar') {
+        if (!await allowed(env.COMMENT_LIMIT, `avatar:${user.id}`)) return fail(429, 'slow');
+        const avatar = await saveAvatar(request, env, user.id);
+        return avatar ? json({ avatar }) : fail(400, 'image');
+    }
+    if (request.method === 'DELETE' && action === 'avatar') {
+        await env.DB.prepare('DELETE FROM avatars WHERE user_id = ?').bind(user.id).run();
+        return json({ avatar: null });
+    }
     if (request.method === 'DELETE' && !action) {
         if (now() - user.since > RECENT) return fail(403, 'recent');
-        // Sessions, favoris, commentaires et signalements partent avec le compte.
+        // Sessions, photo, favoris, commentaires et signalements partent avec le compte.
         await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id).run();
         return json({ ok: true }, 200, clearedCookies());
     }
@@ -246,6 +258,8 @@ async function route(request: Request, url: URL, env: ReadyEnv, ctx: Context): P
         if (parts[0] === 'callback') return finishLogin(request, url, env);
         return fail(404, 'missing');
     }
+
+    if (area === 'avatar') return reading && parts[0] ? serveAvatar(parts[0], env) : fail(404, 'missing');
 
     const user = await currentUser(request, env);
     if (!reading && user && !await allowed(env.ACCOUNT_LIMIT, user.id)) return fail(429, 'slow');

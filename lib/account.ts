@@ -6,6 +6,8 @@ export interface Account {
     id: string;
     /** Null tant que le pseudo n'est pas choisi. */
     name: string | null;
+    /** Adresse de la photo choisie. */
+    avatar: string | null;
     admin: boolean;
 }
 

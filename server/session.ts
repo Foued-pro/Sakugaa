@@ -9,6 +9,7 @@ const LIFETIME = 30 * 86_400;
 export interface SessionUser {
     id: string;
     name: string | null;
+    avatar: string | null;
     admin: boolean;
     /** Moment de la connexion, en secondes. */
     since: number;
@@ -52,7 +53,7 @@ export async function currentUser(request: Request, env: ReadyEnv): Promise<Sess
     if (!token || token.length > 100) return null;
     const tokenHash = await sha256(token);
     const row = await env.DB.prepare(
-        'SELECT u.id, u.name, s.created_at AS since FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.banned = 0'
-    ).bind(tokenHash, now()).first<{ id: string; name: string | null; since: number }>();
+        'SELECT u.id, u.name, a.id AS avatar, s.created_at AS since FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN avatars a ON a.user_id = u.id WHERE s.token_hash = ? AND s.expires_at > ? AND u.banned = 0'
+    ).bind(tokenHash, now()).first<{ id: string; name: string | null; avatar: string | null; since: number }>();
     return row && { ...row, admin: Boolean(env.ADMIN_ID) && row.id === env.ADMIN_ID, tokenHash };
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type SubmitEvent } from "react";
+import { AvatarPicker } from "@/components/avatar";
 import { GoogleButton } from "@/components/google-button";
 import { Moderation } from "@/components/moderation";
 import { api, errorCode, setAccount, useAccount, type Account } from "@/lib/account";
@@ -42,8 +43,9 @@ function NameForm({ account, next }: { account: Account; next: string | null }) 
 
     return (
         <form onSubmit={submit} className={card}>
-            <label htmlFor="name" className="block text-lg font-bold text-foreground">{account.name ? 'Your name' : 'Choose a name'}</label>
-            <p className="mt-1 text-sm text-muted-foreground">Shown next to your comments. You do not have to use your real name.</p>
+            <AvatarPicker account={account} />
+            <label htmlFor="name" className="block mt-7 text-lg font-bold text-foreground">{account.name ? 'Your name' : 'Choose a name'}</label>
+            <p className="mt-1 text-sm text-muted-foreground">Your name and picture are shown next to your comments. The picture is optional, and you do not have to use your real name.</p>
             <div className="flex flex-wrap gap-3 mt-4">
                 <input id="name" name="name" key={account.name} defaultValue={account.name ?? ''} required pattern={NAME_PATTERN} maxLength={20} autoComplete="off" spellCheck={false} title="3 to 20 letters, numbers or underscores" className="flex-1 min-w-48 h-11 rounded-full border border-border bg-background px-5 text-base text-foreground focus:border-white/40 focus:outline-none" />
                 <button type="submit" className="btn-smooth h-11 px-6 rounded-full bg-foreground text-background text-sm font-semibold hover:bg-white">Save</button>
@@ -80,7 +82,7 @@ function SessionCard({ account }: { account: Account }) {
             <div className="mt-7 pt-6 border-t border-border">
                 {confirming ? (
                     <>
-                        <p className="text-sm text-foreground">This deletes your account, favorites and comments. It cannot be undone.</p>
+                        <p className="text-sm text-foreground">This deletes your account, picture, favorites and comments. It cannot be undone.</p>
                         <div className="flex flex-wrap gap-3 mt-4">
                             <button type="button" className="btn-smooth px-5 py-2.5 rounded-full text-sm font-semibold bg-rose-500 text-white hover:bg-rose-400" onClick={() => void leave('me', 'DELETE')}>Delete everything</button>
                             <button type="button" className={quietButton} onClick={() => setConfirming(false)}>Cancel</button>
@@ -112,7 +114,7 @@ export function AccountPanel() {
                 {error && <p role="alert" className="mb-5 text-sm text-rose-400">{explain(error)}</p>}
                 <p className="text-foreground">Keep your favorites on all your devices and comment on clips.</p>
                 <p className="mt-2 mb-6 text-sm text-muted-foreground">
-                    Google only confirms that it is you. We never ask for your email, real name or photo, and there is no password on this site.
+                    You choose your own name and picture. Google only confirms that it is you: we never receive your email, real name or Google photo, and there is no password on this site.
                 </p>
                 <GoogleButton next={localPath(params.get('next')) ?? '/account'} />
                 <p className="mt-6 text-xs text-muted-foreground">

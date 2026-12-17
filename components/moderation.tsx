@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Avatar } from "@/components/avatar";
 import { GoogleButton } from "@/components/google-button";
 import { api, errorCode } from "@/lib/account";
 
-interface Reported { id: number; body: string; clipId: number; userId: string; name: string; reasons: string; count: number }
+interface Reported { id: number; body: string; clipId: number; userId: string; name: string; avatar: string | null; reasons: string; count: number }
 
 const button = "btn-smooth px-4 py-2 rounded-full text-sm font-medium border border-border bg-surface-muted text-foreground hover:border-white/35";
 
@@ -27,6 +28,15 @@ export function Moderation() {
         }
     };
 
+    const removePicture = async (userId: string) => {
+        try {
+            await api(`admin/users/${userId}/avatar`, 'POST');
+            setReports(list => list?.map(report => report.userId === userId ? { ...report, avatar: null } : report) ?? null);
+        } catch (error) {
+            setProblem(errorCode(error));
+        }
+    };
+
     return (
         <section className="rounded-2xl border border-border bg-card p-6 md:p-7">
             <h2 className="text-lg font-bold text-foreground">Reported comments</h2>
@@ -40,6 +50,7 @@ export function Moderation() {
             <ul className="mt-4 space-y-4">
                 {reports?.map(report => (
                     <li key={report.id} className="rounded-xl border border-border p-4">
+                        <Avatar avatar={report.avatar} name={report.name} className="w-16 h-16 mb-3 text-xl" />
                         <p className="text-sm text-muted-foreground">
                             <strong className="text-foreground">{report.name}</strong> on <Link href={`/clips/${report.clipId}`} prefetch={false} className="underline underline-offset-4">clip {report.clipId}</Link>. Reported {report.count} time{report.count > 1 && 's'}: {report.reasons}
                         </p>
@@ -47,6 +58,7 @@ export function Moderation() {
                         <div className="flex flex-wrap gap-2 mt-4">
                             <button type="button" className={button} onClick={() => void act(`comments/${report.id}/keep`, item => item.id === report.id)}>Keep</button>
                             <button type="button" className={button} onClick={() => void act(`comments/${report.id}/remove`, item => item.id === report.id)}>Remove</button>
+                            {report.avatar && <button type="button" className={button} onClick={() => void removePicture(report.userId)}>Remove picture</button>}
                             <button type="button" className={`${button} text-rose-400`} onClick={() => { if (window.confirm(`Block ${report.name} and hide all their comments?`)) void act(`users/${report.userId}/ban`, item => item.userId === report.userId); }}>Block user</button>
                         </div>
                     </li>

@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { Avatar } from "@/components/avatar";
 import { GoogleButton } from "@/components/google-button";
 import { api, errorCode, useAccount } from "@/lib/account";
 import { COMMENT_MAX, REPORT_REASONS, type ReportReason } from "@/lib/account-rules";
 
-interface Comment { id: number; body: string; createdAt: number; name: string; mine: boolean }
+interface Comment { id: number; body: string; createdAt: number; name: string; avatar: string | null; mine: boolean }
 
 const small = "text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
 const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
@@ -119,15 +120,18 @@ export function Comments({ clipId }: { clipId: number }) {
             {comments?.length === 0 && <p className="mt-6 text-sm text-muted-foreground">No comments yet.</p>}
             <ul className="mt-6 space-y-6">
                 {comments?.map(comment => (
-                    <li key={comment.id}>
-                        <p className="flex items-baseline gap-3">
-                            <strong className="text-sm text-foreground">{comment.name}</strong>
-                            <time dateTime={new Date(comment.createdAt * 1000).toISOString()} className="text-xs text-muted-foreground">{date.format(comment.createdAt * 1000)}</time>
-                        </p>
-                        <p className="mt-1 mb-2 text-foreground/90 leading-relaxed whitespace-pre-wrap break-words">{comment.body}</p>
-                        {comment.mine
-                            ? <button type="button" className={small} onClick={() => void remove(comment.id)}>Delete</button>
-                            : <Report id={comment.id} signedIn={Boolean(account)} />}
+                    <li key={comment.id} className="flex gap-3">
+                        <Avatar avatar={comment.avatar} name={comment.name} />
+                        <div className="min-w-0 flex-1">
+                            <p className="flex items-baseline gap-3">
+                                <strong className="text-sm text-foreground">{comment.name}</strong>
+                                <time dateTime={new Date(comment.createdAt * 1000).toISOString()} className="text-xs text-muted-foreground">{date.format(comment.createdAt * 1000)}</time>
+                            </p>
+                            <p className="mt-1 mb-2 text-foreground/90 leading-relaxed whitespace-pre-wrap break-words">{comment.body}</p>
+                            {comment.mine
+                                ? <button type="button" className={small} onClick={() => void remove(comment.id)}>Delete</button>
+                                : <Report id={comment.id} signedIn={Boolean(account)} />}
+                        </div>
                     </li>
                 ))}
             </ul>
