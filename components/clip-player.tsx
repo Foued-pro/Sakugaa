@@ -142,6 +142,21 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
         if (!video) return;
         target.current = time;
         paint(time - duration.current / 2);
+        // Safari sur iPhone n'affiche aucune image d'une vidéo jamais lancée : on la lance un
+        // instant, sans le son, pendant le toucher qui a demandé le déplacement.
+        if (!video.played.length && video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA && video.paused) {
+            const muted = video.muted;
+            video.muted = true;
+            void video.play().then(() => {
+                video.pause();
+                video.muted = muted;
+                // Le lancement a effacé la visée : on la remet, puis on y va.
+                target.current = time;
+                paint(time - duration.current / 2);
+                video.currentTime = time;
+            }, () => { video.muted = muted; });
+            return;
+        }
         // Un seul déplacement à la fois : le dernier demandé part dès que possible.
         if (video.seeking) queued.current = time;
         else video.currentTime = time;
