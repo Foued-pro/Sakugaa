@@ -1,11 +1,11 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { parseContact } from '@/lib/contact';
+import { contactEmail, parseContact } from '@/lib/contact';
 
 const SENDER = 'contact@sakugaa.com';
 const MAX_BODY = 30_000;
 
 type ContactEnv = {
-    EMAIL?: { send(message: { to: string; from: { email: string; name: string }; replyTo: string; subject: string; text: string }): Promise<unknown> };
+    EMAIL?: { send(message: { to: string; from: { email: string; name: string }; replyTo: string; subject: string; text: string; html: string }): Promise<unknown> };
     CONTACT_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
     /** Adresse qui reçoit les messages : secret Cloudflare, le dépôt étant public. */
     CONTACT_EMAIL?: string;
@@ -45,8 +45,7 @@ export async function POST(request: Request) {
             to: env.CONTACT_EMAIL,
             from: { email: SENDER, name: 'Sakugaa' },
             replyTo: contact.email,
-            subject: `[Sakugaa] Message from ${contact.name}`,
-            text: `${contact.message}\n\n— ${contact.name} <${contact.email}>`,
+            ...contactEmail(contact),
         });
         return reply(200);
     } catch (error) {
