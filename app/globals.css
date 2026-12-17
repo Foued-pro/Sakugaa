@@ -28,6 +28,8 @@ html {
 }
 
 @theme inline {
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-instrument), ui-serif, Georgia, serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -75,8 +77,55 @@ html {
   animation: marquee 40s linear infinite;
 }
 
-.animate-marquee:hover {
+.animate-marquee:hover,
+.animate-marquee:focus-within {
   animation-play-state: paused;
+}
+
+.marquee-mask {
+  mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
+}
+
+/* Apparition douce, en CSS pur : le texte s'affiche sans attendre le JavaScript. */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(16px); }
+}
+
+.rise {
+  animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Fine barre pendant que l'aperçu vidéo démarre. */
+@keyframes preview-loading {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(350%); }
+}
+
+.preview-loading {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  z-index: 10;
+  overflow: hidden;
+}
+
+.preview-loading::after {
+  content: '';
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--lavender);
+  animation: preview-loading 1s ease-in-out infinite;
+}
+
+:focus-visible {
+  outline: 2px solid #8b5cf6;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .animate-marquee, .rise { animation: none; }
 }
 
 button, a {

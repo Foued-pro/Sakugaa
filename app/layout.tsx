@@ -30,7 +30,7 @@ export const metadata: Metadata = {
     keywords: ["sakuga", "anime", "animation", "sakugabooru", "animators", "clips", "japanese animation"],
     metadataBase: new URL("https://sakugaa.com"),
     openGraph: {
-        title: "Sakugaa —  Discover the finest animation moments",
+        title: "Sakugaa — Discover the finest animation moments",
         description: "Explore thousands of curated anime sakuga clips and celebrate the art of animation.",
         url: "https://sakugaa.com",
         siteName: "Sakugaa",
@@ -58,6 +58,9 @@ export default function RootLayout({
 }>) {
     return (
         <html lang="en" className="scroll-smooth">
+        <head>
+            <link rel="preconnect" href="https://www.sakugabooru.com" />
+        </head>
         <body className={`${dmSans.variable} ${instrumentSerif.variable} font-sans antialiased bg-background text-foreground bg-dot-pattern`}>
         {/* Google Analytics - Sakugaa */}
         <Script

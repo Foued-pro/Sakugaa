@@ -2,68 +2,33 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = 'edge';
 
-export async function OPTIONS() {
-    return new NextResponse(null, {
-        status: 204,
-        headers: {
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Methods': 'GET, OPTIONS',
-            'Access-Control-Allow-Headers': 'Range',
-            'Access-Control-Max-Age': '86400',
-        },
-    });
-}
+const IMAGE = /^(?:(?:preview|sample|jpeg)\/)?[a-f0-9]{32}\.(?:jpg|jpeg|png|gif|webp)$/i;
+const VIDEO = /^[a-f0-9]{32}\.(?:mp4|webm|mov)$/i;
 
 export async function GET(
-    request: NextRequest,
+    _request: NextRequest,
     context: { params: Promise<{ path: string[] }> }
 ) {
-    const { path } = await context.params;
-    const imagePath = path.join('/');
+    const path = (await context.params).path.join('/');
+    const sourceUrl = `https://www.sakugabooru.com/data/${path}`;
 
-    const isAllowed =
-        imagePath.startsWith('preview/') ||
-        imagePath.startsWith('sample/') ||
-        imagePath.startsWith('posts/') ||
-        /^[a-f0-9]+\.(mp4|webm|jpg|jpeg|png|gif)$/i.test(imagePath);
-
-    if (!isAllowed) {
-        return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
-    }
-
-    const sourceUrl = `https://www.sakugabooru.com/data/${imagePath}`;
-    const rangeHeader = request.headers.get('range');
+    // Les vidéos ne transitent plus par ici : on renvoie vers le CDN source,
+    // qui sait répondre aux requêtes partielles (voir lib/proxy.ts).
+    if (VIDEO.test(path)) return NextResponse.redirect(sourceUrl, 308);
+    if (!IMAGE.test(path)) return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
 
     try {
         const response = await fetch(sourceUrl, {
-            headers: {
-                'User-Agent': 'Sakugaa/1.0 (https://sakugaa.com)',
-                ...(rangeHeader && { 'Range': rangeHeader }),
-            },
+            headers: { 'User-Agent': 'Sakugaa/1.0 (https://sakugaa.com)' },
         });
-
-        if (!response.ok && response.status !== 206) {
-            return new NextResponse('Not found', { status: 404 });
+        if (!response.ok) {
+            return new NextResponse('Not found', { status: response.status === 404 ? 404 : 502 });
         }
-
-        const contentType = response.headers.get('content-type') || 'image/jpeg';
-
         return new NextResponse(response.body, {
-            status: response.status,
             headers: {
-                'Content-Type': contentType,
-                'Accept-Ranges': 'bytes',
-                ...(response.headers.get('content-range') && {
-                    'Content-Range': response.headers.get('content-range')!
-                }),
-                ...(response.headers.get('content-length') && {
-                    'Content-Length': response.headers.get('content-length')!
-                }),
-                'Cache-Control': 'public, max-age=2592000, stale-while-revalidate=86400, immutable',
+                'Content-Type': response.headers.get('content-type') || 'image/jpeg',
+                'Cache-Control': 'public, max-age=2592000, immutable',
                 'CDN-Cache-Control': 'public, max-age=2592000',
-                'Access-Control-Allow-Origin': '*',
-                'Access-Control-Allow-Headers': 'Range',
-                'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges',
             },
         });
     } catch (error) {

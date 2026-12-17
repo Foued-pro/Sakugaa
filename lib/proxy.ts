@@ -1,41 +1,24 @@
+const SAKUGABOORU_DATA = /^https?:\/\/(?:www\.)?sakugabooru\.com\/data\/(.+)$/;
+
 /**
- * Convertit une URL sakugabooru en URL proxy locale.
- * https://www.sakugabooru.com/data/preview/xxx.jpg  → /api/proxy/preview/xxx.jpg
- * https://www.sakugabooru.com/data/sample/xxx.jpg   → /api/proxy/sample/xxx.jpg
- * https://www.sakugabooru.com/data/posts/xxx.mp4    → /api/proxy/posts/xxx.mp4
+ * Images (miniatures) : servies par notre proxy, qui les garde 30 jours en cache.
+ * https://www.sakugabooru.com/data/preview/xxx.jpg → /api/proxy/preview/xxx.jpg
  */
-export function proxyUrl(url: string | undefined | null): string {
+export function imageUrl(url: string | undefined | null): string {
     if (!url) return '';
-
-    const secure = url.replace('http:', 'https:');
-
-    const match = secure.match(
-        /https?:\/\/(?:www\.)?sakugabooru\.com\/data\/(.+)$/
-    );
-    if (match) {
-        return `/api/proxy/${match[1]}`;
-    }
-
-    return secure;
+    const match = url.match(SAKUGABOORU_DATA);
+    return match ? `/api/proxy/${match[1]}` : url.replace(/^http:/, 'https:');
 }
 
 /**
- * Retourne l'URL du poster pour un clip vidéo.
+ * Vidéos : toujours servies par le CDN de Sakugabooru, jamais par notre proxy.
+ *
+ * Le lecteur vidéo demande le fichier par petits morceaux (en-tête HTTP Range).
+ * Derrière Cloudflare Pages, notre proxy perdait cet en-tête et renvoyait le
+ * fichier entier (30 Mo en moyenne) à chaque demande. Le CDN source, lui,
+ * répond correctement en 206 Partial Content.
  */
-export function getPosterUrl(clip: { preview_url?: string; sample_url?: string }): string {
-    return proxyUrl(clip.preview_url || clip.sample_url);
-}
-
-/**
- * Retourne l'URL sécurisée d'une image ou vidéo.
- * Tout passe par le proxy.
- */
-export function getImageUrl(
-    clip: { sample_url?: string; preview_url?: string; file_url?: string },
-    isVideo: boolean
-): string {
-    if (isVideo) {
-        return proxyUrl(clip.file_url);
-    }
-    return proxyUrl(clip.sample_url || clip.file_url);
+export function videoUrl(url: string | undefined | null): string {
+    if (!url) return '';
+    return url.replace(/^http:/, 'https:');
 }

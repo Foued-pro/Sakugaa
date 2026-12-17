@@ -1,0 +1,153 @@
+"use client";
+
+import { useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Search, X } from "lucide-react";
+
+// La liste (400 Ko) n'est téléchargée que si le visiteur utilise la recherche.
+let tagsPromise: Promise<string[]> | null = null;
+function loadTags() {
+    tagsPromise ??= fetch('/tags.json')
+        .then(res => res.ok ? res.json() as Promise<string[]> : Promise.reject(new Error(String(res.status))))
+        .catch(() => { tagsPromise = null; return []; });
+    return tagsPromise;
+}
+
+export function TagSearch({ tags }: { tags: string[] }) {
+    const router = useRouter();
+    const [pending, startTransition] = useTransition();
+    const [value, setValue] = useState('');
+    const [suggestions, setSuggestions] = useState<string[]>([]);
+    const [selected, setSelected] = useState(-1);
+    const latest = useRef('');
+
+    const go = (next: string[]) => {
+        const query = next.length ? `?${new URLSearchParams({ search: next.join(' ') })}` : '';
+        startTransition(() => router.push(`/animations${query}`));
+    };
+
+    const reset = () => {
+        latest.current = '';
+        setValue('');
+        setSuggestions([]);
+        setSelected(-1);
+    };
+
+    const add = (tag: string) => {
+        const clean = tag.trim().toLowerCase().replace(/\s+/g, '_');
+        reset();
+        if (clean && !tags.includes(clean)) go([...tags, clean]);
+    };
+
+    const onChange = async (next: string) => {
+        setValue(next);
+        setSelected(-1);
+        const query = next.trim().toLowerCase().replace(/\s+/g, '_');
+        latest.current = query;
+        if (query.length < 2) return setSuggestions([]);
+        const all = await loadTags();
+        if (latest.current !== query) return;
+
+        // La liste est triée par popularité : on peut s'arrêter aux premiers résultats.
+        const starts: string[] = [];
+        const contains: string[] = [];
+        for (const tag of all) {
+            if (tags.includes(tag)) continue;
+            if (tag.startsWith(query)) starts.push(tag);
+            else if (contains.length < 8 && tag.includes(query)) contains.push(tag);
+            if (starts.length === 8) break;
+        }
+        setSuggestions([...starts, ...contains].slice(0, 8));
+    };
+
+    const onKeyDown = (e: React.KeyboardEvent) => {
+        if (e.key === 'Escape') setSuggestions([]);
+        if (suggestions.length === 0) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const step = e.key === 'ArrowDown' ? 1 : -1;
+            setSelected((selected + step + suggestions.length) % suggestions.length);
+        }
+    };
+
+    return (
+        <div className="w-full lg:w-[500px] flex flex-col gap-3">
+            <form
+                role="search"
+                className="relative"
+                onSubmit={(e) => { e.preventDefault(); add(suggestions[selected] ?? value); }}
+            >
+                <Search className="absolute left-5 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-gray-400 pointer-events-none" aria-hidden="true" />
+                <input
+                    type="text"
+                    role="combobox"
+                    aria-label="Search by animator, series or technique"
+                    aria-expanded={suggestions.length > 0}
+                    aria-controls="tag-suggestions"
+                    aria-activedescendant={selected >= 0 ? `tag-suggestion-${selected}` : undefined}
+                    aria-autocomplete="list"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    placeholder="Animator, series, technique..."
+                    className="w-full pl-12 pr-24 py-4 bg-gray-50 border border-gray-200 focus:border-[#8b5cf6] focus:bg-white rounded-full text-base text-[#1a1a1a] placeholder-gray-500 focus:outline-none transition-colors"
+                    value={value}
+                    onFocus={loadTags}
+                    onChange={(e) => onChange(e.target.value)}
+                    onKeyDown={onKeyDown}
+                    onBlur={() => setSuggestions([])}
+                />
+                {value && (
+                    <button type="button" onClick={reset} aria-label="Clear search" className="absolute inset-y-0 right-14 flex items-center px-2 text-gray-500 hover:text-gray-700">
+                        <X className="w-4 h-4" />
+                    </button>
+                )}
+                <button type="submit" aria-label="Search" className="absolute top-1/2 -translate-y-1/2 right-2 w-10 h-10 bg-[#1a1a1a] text-white rounded-full hover:bg-black transition-colors flex items-center justify-center">
+                    {pending
+                        ? <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                        : <ArrowRight className="w-4 h-4" />}
+                </button>
+
+                {suggestions.length > 0 && (
+                    <ul id="tag-suggestions" role="listbox" className="absolute top-[calc(100%+8px)] left-0 right-0 bg-white border border-gray-200 rounded-2xl overflow-hidden z-50 p-1.5 shadow-lg">
+                        {suggestions.map((tag, i) => (
+                            <li
+                                key={tag}
+                                id={`tag-suggestion-${i}`}
+                                role="option"
+                                aria-selected={i === selected}
+                                onMouseDown={(e) => { e.preventDefault(); add(tag); }}
+                                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-gray-700 cursor-pointer hover:bg-gray-50 ${i === selected ? 'bg-gray-100' : ''}`}
+                            >
+                                <Search className="w-3.5 h-3.5 text-gray-400 shrink-0" aria-hidden="true" />
+                                {tag.replace(/_/g, ' ')}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </form>
+
+            {tags.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                    {tags.map(tag => (
+                        <button
+                            key={tag}
+                            type="button"
+                            onClick={() => go(tags.filter(t => t !== tag))}
+                            aria-label={`Remove ${tag.replace(/_/g, ' ')}`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1a1a1a] text-white text-sm font-medium rounded-full hover:bg-black"
+                        >
+                            {tag.replace(/_/g, ' ')}
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                    ))}
+                    {tags.length > 1 && (
+                        <button type="button" onClick={() => go([])} className="px-3 py-1.5 text-sm text-red-600 font-medium hover:text-red-700">
+                            Clear all
+                        </button>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}

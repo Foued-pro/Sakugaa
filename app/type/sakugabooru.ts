@@ -1,22 +1,50 @@
+/** Réponse brute de l'API Sakugabooru (champs utilisés par le site). */
 export interface SakugabooruPost {
     id: number;
-    file_url: string;
-    poster_url?: string;
-    preview_url: string;
-    preview_url_original?: string;
+    tags: string;
+    created_at: number;
+    author: string;
+    source?: string;
+    score: number;
+    file_size: number;
     file_ext: string;
+    file_url?: string;
+    preview_url?: string;
+    sample_url?: string;
+    rating: 's' | 'q' | 'e';
     width: number;
     height: number;
-    tags: string;
-    rating: 's' | 'q' | 'e';
+}
+
+export type TagType = 'general' | 'artist' | 'copyright' | 'terminology' | 'meta' | string;
+
+/** Version allégée envoyée au navigateur pour les cartes. */
+export interface ClipCardData {
+    id: number;
+    title: string;
+    animators: string;
     score: number;
-    source?: string;
-    author: string;
-    animateur: string;
-    created_at: number;
-    updated_at: number;
-    creator_id: number;
-    parent_id: number | null;
-    has_children: boolean;
-    sample_url?: string;
+    isVideo: boolean;
+    videoSrc: string;
+    poster: string;
+}
+
+export interface ClipDetail extends ClipCardData {
+    tags: { name: string; type: TagType }[];
+    presumed: boolean;
+    uploader: string;
+    source: string;
+    createdAt: number;
+    width: number;
+    height: number;
+    ext: string;
+    fileSize: number;
+    fileUrl: string;
+    imageSrc: string;
+    rating: SakugabooruPost['rating'];
+}
+
+export interface ArtistTag {
+    name: string;
+    count: number;
 }
