@@ -40,7 +40,8 @@ export default function AboutPage() {
                         <p>
                             You can go through a cut frame by frame or slow it down. When the key animation of a cut is on
                             Sakugabooru too, the site lines both videos up so you can watch them
-                            together, like the frames above.
+                            together, like the frames above. You can also save clips to your favorites, and with an account
+                            they follow you on every device and you can leave comments.
                         </p>
                         <p>
                             It&apos;s just me working on it, so if something breaks or you have an idea, tell me through
