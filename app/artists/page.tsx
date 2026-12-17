@@ -35,7 +35,7 @@ const pageHref = (page: number) => page > 1 ? `/artists?page=${page}` : '/artist
 export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
     const page = await parsePage(searchParams);
     return {
-        title: page > 1 ? `Animators — Page ${page}` : 'Anime animators and their best sakuga',
+        title: page > 1 ? `Animators, page ${page}` : 'Anime animators and their best sakuga',
         description: 'Browse anime animators by number of sakuga clips, and watch their best animation cuts.',
         alternates: { canonical: pageHref(page) },
     };

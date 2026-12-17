@@ -34,7 +34,7 @@ function listHref(tags: string[], page = 1) {
 export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
     const { tags, page } = await parse(searchParams);
     const subject = tags.map(prettyTag).join(', ');
-    const suffix = page > 1 ? ` — Page ${page}` : '';
+    const suffix = page > 1 ? `, page ${page}` : '';
     const canonicalTags = [...tags].sort();
     return {
         title: (subject ? `${subject} sakuga clips` : 'Browse all sakuga clips') + suffix,

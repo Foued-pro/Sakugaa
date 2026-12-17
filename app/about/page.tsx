@@ -4,7 +4,7 @@ import { ArrowRight, Heart, Eye, Users } from "lucide-react";
 
 export const metadata: Metadata = {
     title: "About",
-    description: "Sakugaa is a modern interface for Sakugabooru — built to celebrate the art of Japanese animation.",
+    description: "Sakugaa is a modern interface for Sakugabooru, built to celebrate the art of Japanese animation.",
 };
 
 export default function AboutPage() {
@@ -18,7 +18,7 @@ export default function AboutPage() {
                     </h1>
 
                     <p className="text-lg text-muted-foreground mt-7 max-w-2xl leading-relaxed">
-                        Sakugabooru is the reference for discovering the best moments of anime animation —
+                        Sakugabooru is the reference for discovering the best moments of anime animation,
                         作画 (sakuga). The database is excellent, the design much less so. Sakugaa is an
                         attempt to give it the interface it deserves.
                     </p>
@@ -41,7 +41,7 @@ export default function AboutPage() {
                             </div>
                             <h3 className="text-lg font-bold text-foreground mb-2">Celebrate Artists</h3>
                             <p className="text-muted-foreground text-sm leading-relaxed">
-                                Discover the animators behind iconic scenes — from Yutaka Nakamura to
+                                Discover the animators behind iconic scenes, from Yutaka Nakamura to
                                 Megumi Ishitani.
                             </p>
                         </div>
@@ -61,7 +61,7 @@ export default function AboutPage() {
                     <div className="mt-14 pt-12 border-t border-border">
                         <h2 className="text-2xl font-bold text-foreground mb-3">Built by</h2>
                         <p className="text-muted-foreground leading-relaxed max-w-xl">
-                            Sakugaa is a project by <span className="font-semibold text-foreground">Foued Attar</span> —
+                            Sakugaa is a project by <span className="font-semibold text-foreground">Foued Attar</span>,
                             developer, anime enthusiast, and sakuga appreciator. Built with Next.js and
                             deployed on Cloudflare.
                         </p>

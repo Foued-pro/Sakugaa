@@ -35,7 +35,7 @@ function trendingHref(period: Period, page = 1) {
 export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
     const { period, page } = await parse(searchParams);
     return {
-        title: `Top sakuga clips this ${period}${page > 1 ? ` — Page ${page}` : ''}`,
+        title: `Top sakuga clips this ${period}${page > 1 ? `, page ${page}` : ''}`,
         description: `The best-rated anime animation clips of the ${period}, with animator credits.`,
         alternates: { canonical: trendingHref(period, page) },
         ...(page > 1 && { robots: { index: false, follow: true } }),

@@ -8,7 +8,7 @@ const SETTLE_DELAY = 250;
 
 /**
  * Écrans tactiles : pas de survol, on lit donc automatiquement la carte la plus
- * proche du centre de l'écran — une seule à la fois, pour préserver la connexion.
+ * proche du centre de l'écran, une seule à la fois, pour préserver la connexion.
  */
 type SetActive = (active: boolean) => void;
 const cards = new Map<Element, SetActive>();

@@ -4,7 +4,7 @@ import { MediaCard } from "@/components/media-card";
 import type { ClipCardData } from "@/app/type/sakugabooru";
 
 export function clipLabel({ title, animators }: ClipCardData): string {
-    return animators && animators !== title ? `${title} — ${animators}` : title;
+    return animators && animators !== title ? `${title} by ${animators}` : title;
 }
 
 export function ClipCard({ clip, priority = false, className }: { clip: ClipCardData; priority?: boolean; className?: string }) {

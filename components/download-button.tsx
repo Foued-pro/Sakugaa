@@ -155,7 +155,7 @@ export function DownloadButton({ fileUrl, clipId, fileSize, ext }: DownloadButto
                             </p>
                             <p className="text-sm text-muted-foreground mt-0.5 leading-relaxed">
                                 {cooldown > 0
-                                    ? `Too many downloads per minute — please wait ${cooldown}s.`
+                                    ? `Too many downloads per minute. Please wait ${cooldown}s.`
                                     : errorMsg}
                             </p>
                         </div>

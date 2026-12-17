@@ -22,8 +22,8 @@ export default function LegalNoticePage() {
 
             <LegalSection title="Hosting">
                 <p>
-                    Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, United States — Phone:{" "}
-                    <a href="tel:+16503198930" className={legalLink}>+1 (650) 319-8930</a> —{" "}
+                    Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, United States. Phone:{" "}
+                    <a href="tel:+16503198930" className={legalLink}>+1 (650) 319-8930</a>,{" "}
                     <a href="https://www.cloudflare.com" target="_blank" rel="noopener noreferrer" className={legalLink}>cloudflare.com</a>
                 </p>
             </LegalSection>

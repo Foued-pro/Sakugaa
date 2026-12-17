@@ -4,7 +4,7 @@ import { ArrowRight, MessageSquare, ThumbsUp, Flame, Users } from "lucide-react"
 
 export const metadata: Metadata = {
     title: "Community",
-    description: "Join the Sakugaa community — discuss clips, share discoveries, and rate your favorite animation moments.",
+    description: "Join the Sakugaa community: discuss clips, share discoveries, and rate your favorite animation moments.",
     robots: { index: false },
 };
 

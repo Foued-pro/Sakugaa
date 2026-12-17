@@ -23,14 +23,14 @@ const instrumentSerif = Instrument_Serif({
 
 export const metadata: Metadata = {
     title: {
-        default: "Sakugaa — Discover the finest animation moments",
+        default: "Sakugaa",
         template: "%s | Sakugaa",
     },
     description: "Explore thousands of curated anime sakuga clips, discover talented animators, and celebrate the art of animation. A modern interface for Sakugabooru.",
     keywords: ["sakuga", "anime", "animation", "sakugabooru", "animators", "clips", "japanese animation"],
     metadataBase: new URL("https://sakugaa.com"),
     openGraph: {
-        title: "Sakugaa — Discover the finest animation moments",
+        title: "Sakugaa: discover the finest animation moments",
         description: "Explore thousands of curated anime sakuga clips and celebrate the art of animation.",
         url: "https://sakugaa.com",
         siteName: "Sakugaa",

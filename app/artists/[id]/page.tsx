@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     }
     const { tag, name } = artistDetails(resolved.tag);
     return {
-        title: `${name} — best sakuga clips`,
+        title: `${name}: best sakuga clips`,
         description: `Watch the best animation cuts by ${name}: top-rated sakuga clips from Sakugabooru.`,
         alternates: { canonical: artistHref(tag) },
     };
