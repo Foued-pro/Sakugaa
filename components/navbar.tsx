@@ -4,11 +4,14 @@ import { Menu, X, ArrowRight } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { CONTAINER } from "@/components/card-grid"
 import { recordVisit } from "@/lib/nav-history"
 
 const navLinks = [
     { name: "Home", href: "/", desc: "Featured cuts & search" },
     { name: "Clips", href: "/animations", desc: "Browse all sakuga clips" },
+    { name: "Trending", href: "/trending", desc: "Top clips of the week and month" },
+    { name: "Anime", href: "/anime", desc: "Most popular anime right now" },
     { name: "Animators", href: "/artists", desc: "Discover key animators" },
     { name: "About", href: "/about", desc: "About Sakugaa" },
 ]
@@ -116,12 +119,12 @@ export function Navbar() {
                         : 'bg-transparent border-b border-transparent'
                 }`}
             >
-                <div className="mx-auto max-w-[1480px] px-5 md:px-10 pt-4 pb-3 grid grid-cols-2 md:grid-cols-3 items-center">
+                <div className={`${CONTAINER} pt-4 pb-3 grid grid-cols-2 md:grid-cols-[1fr_auto_1fr] items-center`}>
                     <Link href="/" onClick={close} className="group justify-self-start flex items-center gap-2 transition-transform duration-200 active:scale-95">
                         <span className="text-xl font-bold tracking-[-0.04em] text-foreground">
                             sakugaa
                         </span>
-                        <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-[10px] font-medium tracking-widest text-foreground/70 group-hover:text-foreground group-hover:border-white/25 transition-colors">
+                        <span className="md:hidden lg:inline px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-[10px] font-medium tracking-widest text-foreground/70 group-hover:text-foreground group-hover:border-white/25 transition-colors">
                             作画
                         </span>
                     </Link>
@@ -149,10 +152,10 @@ export function Navbar() {
                                     key={link.name}
                                     ref={(el) => { itemRefs.current[i] = el }}
                                     href={link.href}
-                                    prefetch={link.href === '/animations' || link.href === '/artists' ? false : null}
+                                    prefetch={link.href === '/about' ? null : false}
                                     aria-current={active ? 'page' : undefined}
                                     onPointerEnter={() => moveHoverPill(i)}
-                                    className={`relative z-10 px-4 py-1.5 rounded-full text-sm font-medium active:scale-95 transition-[transform,color] duration-200 ${
+                                    className={`relative z-10 px-3 lg:px-4 py-1.5 rounded-full text-sm font-medium active:scale-95 transition-[transform,color] duration-200 ${
                                         active
                                             ? 'text-foreground font-semibold'
                                             : 'text-foreground/75 hover:text-foreground'
@@ -199,7 +202,7 @@ export function Navbar() {
                                 <Link
                                     key={link.name}
                                     href={link.href}
-                                    prefetch={link.href === '/animations' || link.href === '/artists' ? false : null}
+                                    prefetch={link.href === '/about' ? null : false}
                                     onClick={close}
                                     className="group flex items-center justify-between px-4 py-3.5 rounded-2xl hover:bg-surface-muted transition-colors"
                                 >

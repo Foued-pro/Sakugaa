@@ -13,8 +13,6 @@ interface MediaCardProps {
     subtitle: string;
     score?: number;
     priority?: boolean;
-    /** Carte mise en avant : texte plus grand. */
-    large?: boolean;
     className?: string;
     /** Image floutée jusqu'au survol. */
     blurred?: boolean;
@@ -22,7 +20,7 @@ interface MediaCardProps {
 }
 
 /** Carte commune à tout le site : clips, animes et animateurs. */
-export function MediaCard({ href, clip, alt, title, subtitle, score = 0, priority = false, large = false, className = 'aspect-video', blurred = false, children }: MediaCardProps) {
+export function MediaCard({ href, clip, alt, title, subtitle, score = 0, priority = false, className = 'aspect-video', blurred = false, children }: MediaCardProps) {
     return (
         <Link
             href={href}
@@ -36,12 +34,12 @@ export function MediaCard({ href, clip, alt, title, subtitle, score = 0, priorit
                 </div>
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent pointer-events-none" />
-            {score > 0 && <ScoreBadge score={score} className="absolute top-3 left-3 z-20" />}
+            {score > 0 && <ScoreBadge score={score} className="absolute top-4 left-4 z-20" />}
             {children}
-            <div className={`absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-3 pointer-events-none ${large ? 'p-5 lg:p-7' : 'p-4 lg:p-5'}`}>
+            <div className="absolute inset-x-0 bottom-0 z-20 p-5 lg:p-6 flex items-end justify-between gap-3 pointer-events-none">
                 <div className="min-w-0">
-                    <h3 className={`font-bold text-white leading-snug truncate ${large ? 'text-xl lg:text-3xl' : 'text-base lg:text-lg'}`}>{title}</h3>
-                    <p className={`text-white/75 mt-0.5 truncate ${large ? 'text-sm' : 'text-xs lg:text-sm'}`}>{subtitle}</p>
+                    <h3 className="font-bold text-white text-lg 2xl:text-xl leading-snug truncate">{title}</h3>
+                    <p className="text-sm text-white/75 mt-0.5 truncate">{subtitle}</p>
                 </div>
                 <ArrowRight className="w-4 h-4 mb-1 shrink-0 text-white opacity-0 -translate-x-1 transition-[transform,opacity] duration-200 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0" aria-hidden="true" />
             </div>

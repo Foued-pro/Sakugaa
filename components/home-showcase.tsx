@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
-import { CARD_GRID } from "@/components/card-grid";
+import { CARD_GRID, CONTAINER } from "@/components/card-grid";
 import { ClipCard, ClipGrid, clipLabel } from "@/components/clip-card";
 import { ClipImage } from "@/components/clip-image";
 import { HeroVideo } from "@/components/hero-video";
@@ -10,8 +10,6 @@ import { LinkPending } from "@/components/link-pending";
 import { MediaCard, ScoreBadge } from "@/components/media-card";
 import type { ClipCardData } from "@/app/type/sakugabooru";
 import type { TrendingSeries } from "@/lib/sakuga";
-
-const CONTAINER = "mx-auto max-w-[1480px] px-5 md:px-10";
 
 interface HomeShowcaseProps {
     clips: ClipCardData[];
@@ -40,7 +38,7 @@ function FeaturedClip({ clip, period }: { clip: ClipCardData; period: string }) 
         <Link
             href={`/clips/${clip.id}`}
             prefetch={false}
-            className="group relative block lg:col-span-2 lg:row-span-2 aspect-video overflow-hidden rounded-2xl border border-border bg-card transition-colors duration-200 hover:border-white/30"
+            className="group relative block lg:col-span-2 lg:row-span-2 aspect-video lg:aspect-auto overflow-hidden rounded-2xl border border-border bg-card transition-colors duration-200 hover:border-white/30"
         >
             <ClipImage frame={clip.frame} poster={clip.poster} alt={clipLabel(clip)} priority />
             {clip.isVideo && <HeroVideo src={clip.videoSrc} />}
@@ -89,7 +87,7 @@ export function HomeShowcase({ clips, period, series }: HomeShowcaseProps) {
 
             {featured && (
                 <section className="pb-20 lg:pb-24">
-                    <div className={`${CONTAINER} grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6 lg:gap-8`}>
+                    <div className={`${CONTAINER} grid grid-cols-1 lg:grid-cols-3 lg:grid-rows-2 gap-6 lg:gap-8 2xl:gap-12 lg:h-[clamp(440px,70vh,860px)]`}>
                         <FeaturedClip clip={featured} period={period} />
                         {others.slice(0, 2).map(clip => (
                             <ClipCard key={clip.id} clip={clip} priority className="aspect-video lg:aspect-auto" />
@@ -116,7 +114,7 @@ export function HomeShowcase({ clips, period, series }: HomeShowcaseProps) {
             )}
 
             {others.length > 2 && (
-                <Section id="trending" title={`Trending this ${period}`} link={{ label: "Full ranking", href: `/animations?sort=${period}` }}>
+                <Section id="trending" title={`Trending this ${period}`} link={{ label: "Full ranking", href: period === "month" ? "/trending?period=month" : "/trending" }}>
                     <ClipGrid clips={others.slice(2)} />
                 </Section>
             )}

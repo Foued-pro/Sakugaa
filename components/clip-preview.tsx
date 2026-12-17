@@ -100,7 +100,6 @@ function PreviewVideo({ src }: { src: string }) {
 
     return (
         <>
-            {!playing && <span className="preview-loading" aria-hidden="true" />}
             <video
                 ref={ref}
                 muted

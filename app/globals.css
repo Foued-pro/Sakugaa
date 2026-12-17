@@ -58,29 +58,6 @@ html {
   transform: scale(0.97);
 }
 
-/* Fine barre pendant que l'aperçu vidéo démarre. */
-@keyframes preview-loading {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(350%); }
-}
-
-.preview-loading {
-  position: absolute;
-  inset: auto 0 0;
-  height: 3px;
-  z-index: 10;
-  overflow: hidden;
-}
-
-.preview-loading::after {
-  content: '';
-  display: block;
-  width: 30%;
-  height: 100%;
-  background: var(--accent);
-  animation: preview-loading 1s ease-in-out infinite;
-}
-
 /* Un aperçu n'a jamais de bouton lecture/pause, même ajouté par iOS. */
 .preview-video::-webkit-media-controls,
 .preview-video::-webkit-media-controls-start-playback-button {

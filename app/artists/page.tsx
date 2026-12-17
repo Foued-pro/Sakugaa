@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
 import artistClips from '@/data/artist-clips.json';
 import allArtists from '@/public/artists.json';
 import { ArtistSearch } from '@/components/artist-search';
-import { CARD_GRID, cardLayout } from '@/components/card-grid';
+import { CARD_GRID, CONTAINER } from '@/components/card-grid';
 import { MediaCard } from '@/components/media-card';
+import { Pagination } from '@/components/pagination';
 import { artistHref } from '@/lib/featured-artists';
 import { frameUrl, imageUrl, videoUrl } from '@/lib/proxy';
 import { prettyTag } from '@/lib/pretty-tag';
@@ -44,11 +44,10 @@ export default async function ArtistsPage({ searchParams }: PageProps) {
     const page = await parsePage(searchParams);
     const artists = ARTISTS.slice((page - 1) * PER_PAGE, page * PER_PAGE);
     const hasNext = ARTISTS.length > page * PER_PAGE;
-    const pageBtn = 'group btn-smooth inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-medium border border-border bg-surface-muted text-foreground hover:border-white/30 hover:bg-white/[0.06]';
 
     return (
         <main className="min-h-screen bg-background text-foreground">
-            <div className="max-w-[1480px] mx-auto px-5 md:px-10 pt-32 pb-20">
+            <div className={`${CONTAINER} pt-32 pb-20`}>
                 <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12">
                     <div>
                         <h1 className="text-4xl md:text-6xl font-bold tracking-tight leading-[1.02] text-foreground">Animators</h1>
@@ -70,27 +69,12 @@ export default async function ArtistsPage({ searchParams }: PageProps) {
                                 title={prettyTag(name)}
                                 subtitle={`${count.toLocaleString('en-US')} clips`}
                                 priority={i < 3}
-                                {...cardLayout(i)}
                             />
                         ))}
                     </div>
                 )}
 
-                {(page > 1 || hasNext) && (
-                    <nav aria-label="Pagination" className="mt-14 flex items-center justify-center gap-2">
-                        {page > 1 && (
-                            <Link href={pageHref(page - 1)} prefetch={false} className={pageBtn}>
-                                <ArrowLeft className="w-3.5 h-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" aria-hidden="true" /> Previous
-                            </Link>
-                        )}
-                        <span className="px-3 text-xs font-medium text-muted-foreground">Page {page}</span>
-                        {hasNext && (
-                            <Link href={pageHref(page + 1)} prefetch={false} className={pageBtn}>
-                                Next <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
-                            </Link>
-                        )}
-                    </nav>
-                )}
+                <Pagination page={page} hasNext={hasNext} href={pageHref} />
             </div>
         </main>
     );

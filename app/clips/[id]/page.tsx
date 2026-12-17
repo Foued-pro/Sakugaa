@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Calendar, Clapperboard, ExternalLink, Star, Tag, User } from 'lucide-react';
+import { CONTAINER } from '@/components/card-grid';
 import { BackLink } from '@/components/back-link';
 import { clipLabel, ClipGrid } from '@/components/clip-card';
 import { ClipImageViewer } from '@/components/clip-image-viewer';
@@ -93,7 +94,7 @@ export default async function ClipPage({ params }: PageProps) {
                 <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
             )}
 
-            <div className="max-w-[1480px] mx-auto px-4 sm:px-6 md:px-10 pt-28 pb-16">
+            <div className={`${CONTAINER} pt-28 pb-16`}>
                 <BackLink href="/animations">Back to collection</BackLink>
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-10 mt-6">

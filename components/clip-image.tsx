@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 interface ClipImageProps {
     frame: string;
-    /** Miniature basse définition de Sakugabooru, si l'image nette manque. */
+    /** Miniature basse définition de Sakugabooru, seulement si l'image nette n'existe pas. */
     poster: string;
     alt: string;
     priority?: boolean;
@@ -33,10 +33,8 @@ export function ClipImage({ frame, poster, alt, priority = false }: ClipImagePro
             fetchPriority={priority ? 'high' : 'auto'}
             decoding="async"
             onError={() => setFailed(true)}
-            // La miniature légère occupe la place pendant que l'image nette arrive.
-            style={frame && poster ? { backgroundImage: `url("${poster}")` } : undefined}
             // Texte masqué : sinon il s'affiche sur la carte pendant le chargement.
-            className="absolute inset-0 w-full h-full object-cover bg-cover bg-center text-transparent"
+            className="absolute inset-0 w-full h-full object-cover text-transparent"
         />
     );
 }
