@@ -4,6 +4,7 @@
  * directement le HTML rempli, sans aller-retour supplémentaire.
  */
 import { cache } from 'react';
+import { cachedFetch } from '@/lib/edge-cache';
 import { imageUrl, videoUrl } from '@/lib/proxy';
 import type { ArtistTag, ClipCardData, ClipDetail, SakugabooruPost, TagType } from '@/app/type/sakugabooru';
 
@@ -17,7 +18,7 @@ type TagTypes = Record<string, TagType>;
 
 async function api<T>(path: string, params: Record<string, string | number>, revalidate: number): Promise<T> {
     const query = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
-    const res = await fetch(`${API}/${path}?${query}`, { headers: HEADERS, next: { revalidate } });
+    const res = await cachedFetch(`${API}/${path}?${query}`, revalidate, { headers: HEADERS });
     if (!res.ok) throw new Error(`Sakugabooru ${path}: HTTP ${res.status}`);
     return res.json() as Promise<T>;
 }

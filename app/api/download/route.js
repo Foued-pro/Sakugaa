@@ -1,7 +1,5 @@
 import { NextResponse } from "next/server";
 
-export const runtime = 'edge';
-
 // Seuls les fichiers de Sakugabooru sont autorisés : sans ce contrôle, n'importe
 // qui pouvait faire passer n'importe quel site par sakugaa.com.
 const ALLOWED = /^https:\/\/(?:www\.)?sakugabooru\.com\/data\/[a-f0-9]{32}\.(mp4|webm|mov|gif|jpg|jpeg|png)$/i;

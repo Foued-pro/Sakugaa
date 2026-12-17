@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-
-export const runtime = 'edge';
+import { cachedFetch } from "@/lib/edge-cache";
 
 const IMAGE = /^(?:(?:preview|sample|jpeg)\/)?[a-f0-9]{32}\.(?:jpg|jpeg|png|gif|webp)$/i;
 const VIDEO = /^[a-f0-9]{32}\.(?:mp4|webm|mov)$/i;
@@ -18,7 +17,7 @@ export async function GET(
     if (!IMAGE.test(path)) return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
 
     try {
-        const response = await fetch(sourceUrl, {
+        const response = await cachedFetch(sourceUrl, 2592000, {
             headers: { 'User-Agent': 'Sakugaa/1.0 (https://sakugaa.com)' },
         });
         if (!response.ok) {

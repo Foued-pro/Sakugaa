@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { artistHref } from '@/lib/featured-artists';
 import { getTopArtists, prettyTag } from '@/lib/sakuga';
 
-export const runtime = 'edge';
+export const dynamic = 'force-dynamic';
 
 const PER_PAGE = 60;
 

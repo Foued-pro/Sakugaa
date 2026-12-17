@@ -6,7 +6,7 @@ import { ClipGrid, ClipGridSkeleton } from '@/components/clip-card';
 import { TagSearch } from '@/components/tag-search';
 import { getClips, PAGE_SIZE, prettyTag } from '@/lib/sakuga';
 
-export const runtime = 'edge';
+export const dynamic = 'force-dynamic';
 
 const POPULAR_TAGS = ['yutaka_nakamura', 'production_materials', 'jujutsu_kaisen', 'impact_frames', 'debris'];
 

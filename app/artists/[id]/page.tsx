@@ -7,7 +7,7 @@ import { ClipGrid } from '@/components/clip-card';
 import { artistHref, FEATURED_ARTISTS, slugToTag } from '@/lib/featured-artists';
 import { getClips, getTagCount, PAGE_SIZE, prettyTag } from '@/lib/sakuga';
 
-export const runtime = 'edge';
+export const dynamic = 'force-dynamic';
 
 interface PageProps {
     params: Promise<{ id: string }>;

@@ -5,7 +5,7 @@ import { FeaturedAnimators } from "@/components/featured-animators";
 import { FEATURED_ARTISTS } from "@/lib/featured-artists";
 import { daysAgo, getClips, getTagCount } from "@/lib/sakuga";
 
-export const runtime = 'edge';
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = { alternates: { canonical: '/' } };
 

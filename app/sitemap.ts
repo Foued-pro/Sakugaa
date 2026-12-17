@@ -2,7 +2,7 @@ import type { MetadataRoute } from 'next';
 import { artistHref } from '@/lib/featured-artists';
 import { getClips, getTopArtists } from '@/lib/sakuga';
 
-export const runtime = 'edge';
+export const dynamic = 'force-dynamic';
 
 const BASE = 'https://sakugaa.com';
 const DAY = 86_400;

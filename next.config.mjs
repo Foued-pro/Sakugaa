@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 import bundleAnalyzer from '@next/bundle-analyzer';
+import { initOpenNextCloudflareForDev } from '@opennextjs/cloudflare';
 
 const withBundleAnalyzer = bundleAnalyzer({
     enabled: process.env.ANALYZE === 'true',
@@ -23,3 +24,5 @@ const nextConfig = {
 };
 
 export default withBundleAnalyzer(nextConfig);
+
+initOpenNextCloudflareForDev();

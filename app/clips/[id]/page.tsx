@@ -9,7 +9,7 @@ import { artistHref } from '@/lib/featured-artists';
 import { getClip, getClips, prettyTag } from '@/lib/sakuga';
 import type { ClipDetail } from '@/app/type/sakugabooru';
 
-export const runtime = 'edge';
+export const dynamic = 'force-dynamic';
 
 interface PageProps {
     params: Promise<{ id: string }>;

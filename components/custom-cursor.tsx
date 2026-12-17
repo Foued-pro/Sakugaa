@@ -83,7 +83,7 @@ export function CustomCursor() {
 
     return (
         <>
-            {trailRefs.current.map((_, index) => (
+            {Array.from({ length: trailLength }, (_, index) => (
                 <motion.div
                     key={index}
                     className="pointer-events-none fixed left-0 top-0 z-[9998] rounded-full bg-[#c4b5fd]"
