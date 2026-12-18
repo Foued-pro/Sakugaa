@@ -26,15 +26,28 @@ export function joinPieces(pieces: Piece[]): Piece[] {
         }
         result.push({ ...piece });
     }
+    // Quelques images de plus au départ : on commence au tout début commun.
+    const start = result[0] && Math.max(0, -result[0].offset);
+    if (start !== undefined && Math.abs(result[0]!.from - start) <= SMALL_GAP) result[0]!.from = start;
     return result;
 }
 
-/** Moment de la deuxième vidéo qui va avec ce moment de la première ; « held » : elle attend le passage suivant. */
-export function placeFor(pieces: Piece[], time: number): { time: number; offset: number; held: boolean } {
+export interface Place {
+    time: number;
+    offset: number;
+    /** La deuxième vidéo attend le passage suivant. */
+    held: boolean;
+    /** Elle reprend juste où elle s'est arrêtée : ce passage n'existe que dans la première. */
+    extra: boolean;
+}
+
+/** Moment de la deuxième vidéo qui va avec ce moment de la première. */
+export function placeFor(pieces: Piece[], time: number): Place {
     const index = Math.max(0, pieces.findLastIndex(piece => piece.from <= time));
     const { to, offset } = pieces[index]!;
-    const held = time > to && index < pieces.length - 1;
-    return { time: (held ? to : time) + offset, offset, held };
+    const next = pieces[index + 1];
+    const held = time > to && next !== undefined;
+    return { time: (held ? to : time) + offset, offset, held, extra: held && next.from + next.offset - to - offset <= SMALL_GAP };
 }
 
 /** L'inverse : moment de la première vidéo qui va avec ce moment de la deuxième. */

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import type { ClipPlayerHandle } from "@/components/clip-player";
-import type { Piece, placeFor } from "@/lib/pieces";
+import type { Piece, Place } from "@/lib/pieces";
 
 interface SharedTimelineProps {
     left: RefObject<ClipPlayerHandle | null>;
@@ -10,7 +10,7 @@ interface SharedTimelineProps {
     onScrub: () => void;
     /** Calage qui change d'un plan à l'autre. */
     pieces: Piece[] | null;
-    placeAt: (time: number) => ReturnType<typeof placeFor> | null;
+    placeAt: (time: number) => Place | null;
 }
 
 /** Barre de temps des deux vidéos à la fois, limitée au passage qu'elles ont en commun. */

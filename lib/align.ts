@@ -1,8 +1,8 @@
 /**
  * Trouve l'écart de temps entre une animation et ses dessins. On compare les contours
  * des images, car ni les couleurs ni les ombres ne se ressemblent, puis on cherche le
- * décalage pour lequel toute la suite d'images correspond. Si un seul décalage ne suffit pas,
- * on cale plan par plan. Tout se passe dans le navigateur.
+ * décalage pour lequel toute la suite d'images correspond. On cale plan par plan quand
+ * c'est assez sûr, sinon avec un seul décalage. Tout se passe dans le navigateur.
  */
 import { decodeFrames } from '@/lib/decode-frames';
 import { alignShots, type Shot, type Table } from '@/lib/align-shots';
@@ -427,6 +427,8 @@ async function findPieces(a: Samples, b: Samples, signal: AbortSignal, onProgres
     const total = a.images.length + b.images.length;
     const tables: Table[] = [];
     let plain: Float32Array[] = [];
+    /** Décalage unique, s'il y en a un qui convient à toute la vidéo. */
+    let single: Shot | null = null;
     for (const [index, zoom] of ZOOMS.entries()) {
         onProgress({ percent: LOADING + READING + (index / ZOOMS.length) * (100 - LOADING - READING), read: total, total, side: 0 });
         const featuresB = await describeAll(b.images, zoom, signal);
@@ -436,21 +438,24 @@ async function findPieces(a: Samples, b: Samples, signal: AbortSignal, onProgres
         if (!sure || zoom < MIN_SINGLE_ZOOM) continue;
         const first = Math.max(0, -shift);
         const last = Math.min(featuresA.length, featuresB.length - shift) - 1;
-        return [{ from: 0, to: Infinity, offset: await refine(featuresA, b, { first, last, shift, zoom: index }, 24, signal) }];
+        single = { first, last, shift, zoom: index };
+        break;
     }
 
-    // Aucun décalage ne convient à toute la vidéo : on cherche plan par plan.
+    // Plan par plan : les dessins n'ont pas toujours tous les plans, ni le même rythme.
     const shots = await alignShots(featuresA, plain, tables, async () => { await breathe(); signal.throwIfAborted(); });
     const pieces: Piece[] = [];
     for (const shot of shots) {
-        pieces.push({ from: shot.first * STEP, to: (shot.last + 1) * STEP, offset: await refine(featuresA, b, shot, 12, signal) });
+        pieces.push({ from: shot.first * STEP, to: (shot.last + 1) * STEP, offset: await refine(featuresA, b, shot, signal) });
     }
-    return pieces.length ? joinPieces(pieces) : null;
+    if (pieces.length) return joinPieces(pieces);
+    return single && [{ from: 0, to: Infinity, offset: await refine(featuresA, b, single, signal) }];
 }
 
+const REFINE_IMAGES = 24;
 /** On a comparé une image sur deux : l'image juste avant ou juste après est peut-être meilleure. */
-async function refine(featuresA: Float32Array[], b: Samples, { first, last, shift, zoom }: Shot, most: number, signal: AbortSignal): Promise<number> {
-    const picks = Math.min(most, last - first + 1);
+async function refine(featuresA: Float32Array[], b: Samples, { first, last, shift, zoom }: Shot, signal: AbortSignal): Promise<number> {
+    const picks = Math.min(REFINE_IMAGES, last - first + 1);
     const read = b.video && createReader(b.video, signal);
     const neighbours = async (index: number): Promise<[Float32Array, Float32Array] | null> => {
         const [before, after] = [b.between?.[index - 1], b.between?.[index]];
