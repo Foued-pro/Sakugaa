@@ -3,8 +3,8 @@ import { notFound } from 'next/navigation';
 import { BackLink } from '@/components/back-link';
 import { CONTAINER } from '@/components/card-grid';
 import { isPlainList, parseListState, TagClips } from '@/components/tag-clips';
-import { animeHref, animeName, artistHref } from '@/lib/featured-artists';
-import { getFacets, prettyTag, resolveAnime } from '@/lib/sakuga';
+import { animeHref, animeName } from '@/lib/featured-artists';
+import { getFacets, resolveAnime } from '@/lib/sakuga';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +13,7 @@ interface PageProps {
     searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-const KEYS = ['animator', 'tag'];
+const KEYS: string[] = [];
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
     const resolved = await resolveAnime((await params).id);
@@ -41,16 +41,9 @@ export default async function AnimeSeriesPage({ params, searchParams }: PageProp
         <main className="min-h-screen bg-background text-foreground">
             <div className={`${CONTAINER} pt-32 pb-20`}>
                 <BackLink href="/anime">All anime</BackLink>
-                <h1 className="mt-8 mb-10 text-4xl md:text-6xl font-bold tracking-tight text-foreground">{animeName(tag)}</h1>
-                <TagClips
-                    tag={tag}
-                    basePath={animeHref(tag)}
-                    state={state}
-                    filters={[
-                        { key: 'animator', label: 'Animator', items: facets.animators, pageOf: name => ({ href: artistHref(name), label: `All clips by ${prettyTag(name)}` }) },
-                        { key: 'tag', label: 'Technique', items: facets.techniques },
-                    ]}
-                />
+                <div className="mt-8">
+                    <TagClips tag={tag} title={animeName(tag)} basePath={animeHref(tag)} state={state} />
+                </div>
             </div>
         </main>
     );

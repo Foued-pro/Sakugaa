@@ -14,6 +14,7 @@ import { prettyTag } from '@/lib/pretty-tag';
 const PER_PAGE = 18;
 // Liste triée par nombre de clips, rafraîchie à chaque déploiement.
 const ARTISTS = allArtists as [name: string, count: number][];
+const LAST_PAGE = Math.max(1, Math.ceil(ARTISTS.length / PER_PAGE));
 
 /** Meilleur clip de l'animateur, généré par scripts/fetch-artist-clips.ts. */
 function bestClip(name: string) {
@@ -28,7 +29,7 @@ interface PageProps {
 }
 
 const parsePage = async (searchParams: PageProps['searchParams']) =>
-    Math.min(500, Math.max(1, parseInt(String((await searchParams).page ?? '1'), 10) || 1));
+    Math.min(LAST_PAGE, Math.max(1, parseInt(String((await searchParams).page ?? '1'), 10) || 1));
 
 const pageHref = (page: number) => page > 1 ? `/artists?page=${page}` : '/artists';
 
@@ -77,7 +78,7 @@ export default async function ArtistsPage({ searchParams }: PageProps) {
                     </div>
                 )}
 
-                <Pagination page={page} hasNext={hasNext} href={pageHref} />
+                <Pagination page={page} hasNext={hasNext} href={pageHref} last={LAST_PAGE} />
             </div>
         </main>
     );

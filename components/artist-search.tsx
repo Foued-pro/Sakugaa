@@ -3,22 +3,35 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
-import { artistHref } from "@/lib/featured-artists";
+import { animeHref, animeName, artistHref } from "@/lib/featured-artists";
 import { prettyTag } from "@/lib/pretty-tag";
 
 type Artist = [name: string, count: number];
 const MAX_RESULTS = 8;
 
-// Les 9 000 noms ne sont téléchargés que si le visiteur utilise la recherche.
-let artistsPromise: Promise<Artist[]> | null = null;
-function loadArtists() {
-    artistsPromise ??= fetch('/artists.json')
-        .then(res => res.ok ? res.json() as Promise<Artist[]> : Promise.reject(new Error(String(res.status))))
-        .catch(() => { artistsPromise = null; return []; });
-    return artistsPromise;
+type Kind = 'artist' | 'anime';
+
+const KINDS = {
+    artist: { file: '/artists.json', href: artistHref, name: prettyTag, label: 'Search an animator', empty: 'No animator found' },
+    anime: { file: '/anime.json', href: animeHref, name: animeName, label: 'Search an anime', empty: 'No anime found' },
+};
+
+// Les milliers de noms ne sont téléchargés que si le visiteur utilise la recherche.
+const lists = new Map<Kind, Promise<Artist[]>>();
+function loadList(kind: Kind) {
+    let list = lists.get(kind);
+    if (!list) {
+        list = fetch(KINDS[kind].file)
+            .then(res => res.ok ? res.json() as Promise<Artist[]> : Promise.reject(new Error(String(res.status))))
+            .catch(() => { lists.delete(kind); return []; });
+        lists.set(kind, list);
+    }
+    return list;
 }
 
-export function ArtistSearch() {
+/** Recherche d'un animateur ou d'un anime par son nom, qui mène à sa page. */
+export function ArtistSearch({ kind = 'artist' }: { kind?: Kind }) {
+    const config = KINDS[kind];
     const router = useRouter();
     const [pending, startTransition] = useTransition();
     const [artists, setArtists] = useState<Artist[]>([]);
@@ -40,7 +53,7 @@ export function ArtistSearch() {
     const go = (artist: Artist | undefined) => {
         if (!artist) return;
         setOpen(false);
-        startTransition(() => router.push(artistHref(artist[0])));
+        startTransition(() => router.push(config.href(artist[0])));
     };
 
     const onKeyDown = (event: React.KeyboardEvent) => {
@@ -57,7 +70,7 @@ export function ArtistSearch() {
             <input
                 type="text"
                 role="combobox"
-                aria-label="Search an animator"
+                aria-label={config.label}
                 aria-expanded={showList}
                 aria-controls="artist-results"
                 aria-activedescendant={showList && results[selected] ? `artist-result-${selected}` : undefined}
@@ -65,10 +78,10 @@ export function ArtistSearch() {
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}
-                placeholder="Search an animator..."
+                placeholder={`${config.label}...`}
                 className="w-full pl-12 pr-12 py-3.5 bg-card border border-border focus:border-white/35 rounded-full text-base text-foreground placeholder:text-muted-foreground focus:outline-none transition-colors duration-200"
                 value={value}
-                onFocus={() => { setOpen(true); void loadArtists().then(setArtists); }}
+                onFocus={() => { setOpen(true); void loadList(kind).then(setArtists); }}
                 onChange={(event) => { setValue(event.target.value); setSelected(0); setOpen(true); }}
                 onKeyDown={onKeyDown}
                 onBlur={() => setOpen(false)}
@@ -77,7 +90,7 @@ export function ArtistSearch() {
 
             {showList && (
                 <ul id="artist-results" role="listbox" className="rise absolute top-[calc(100%+8px)] inset-x-0 bg-card border border-border rounded-2xl overflow-hidden z-50 p-1.5 shadow-2xl">
-                    {results.length === 0 && <li className="px-3 py-2.5 text-sm text-muted-foreground">No animator found</li>}
+                    {results.length === 0 && <li className="px-3 py-2.5 text-sm text-muted-foreground">{config.empty}</li>}
                     {results.map((artist, i) => (
                         <li
                             key={artist[0]}
@@ -87,7 +100,7 @@ export function ArtistSearch() {
                             onMouseDown={(event) => { event.preventDefault(); go(artist); }}
                             className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm text-foreground cursor-pointer hover:bg-surface-muted ${i === selected ? 'bg-surface-muted' : ''}`}
                         >
-                            <span className="truncate">{prettyTag(artist[0])}</span>
+                            <span className="truncate">{config.name(artist[0])}</span>
                             <span className="shrink-0 text-xs text-muted-foreground">{artist[1].toLocaleString('en-US')} clips</span>
                         </li>
                     ))}

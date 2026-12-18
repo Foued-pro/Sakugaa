@@ -7,7 +7,7 @@ import { Pagination } from '@/components/pagination';
 import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
 import { TagSearch } from '@/components/tag-search';
 import { animeHref, artistHref } from '@/lib/featured-artists';
-import { getClips, PAGE_SIZE, prettyTag, resolveAnime, resolveArtist } from '@/lib/sakuga';
+import { getClipCount, getClips, PAGE_SIZE, prettyTag, resolveAnime, resolveArtist } from '@/lib/sakuga';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,7 +53,8 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
 }
 
 async function Results({ tags, page }: { tags: string[]; page: number }) {
-    const clips = await getClips(tags.join(' '), page);
+    const [clips, total] = await Promise.all([getClips(tags.join(' '), page), getClipCount(tags.join(' '))]);
+    const last = total === null ? undefined : Math.max(1, Math.min(5000, Math.ceil(total / PAGE_SIZE)));
 
     if (clips.length === 0) {
         return (
@@ -73,7 +74,7 @@ async function Results({ tags, page }: { tags: string[]; page: number }) {
         <>
             <ReadyFrames clips={clips} />
             <ClipGrid clips={clips} priorityCount={VISIBLE_CARDS} />
-            <Pagination page={page} hasNext={clips.length >= PAGE_SIZE} href={next => listHref(tags, next)} />
+            <Pagination page={page} hasNext={clips.length >= PAGE_SIZE && page < (last ?? 5000)} href={next => listHref(tags, next)} last={last} />
         </>
     );
 }

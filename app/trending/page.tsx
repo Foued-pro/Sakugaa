@@ -5,12 +5,13 @@ import { HoverLink } from '@/components/hover-link';
 import { PendingLabel } from '@/components/link-pending';
 import { Pagination } from '@/components/pagination';
 import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
-import { daysAgo, getClips, PAGE_SIZE, SAFE_TAGS } from '@/lib/sakuga';
+import { daysAgo, getClipCount, getClips, PAGE_SIZE, SAFE_TAGS } from '@/lib/sakuga';
 
 export const dynamic = 'force-dynamic';
 
 const PERIODS = { week: 7, month: 30 } as const;
 type Period = keyof typeof PERIODS;
+const MAX_PAGE = 100;
 
 interface PageProps {
     searchParams: Promise<{ period?: string | string[]; page?: string | string[] }>;
@@ -20,7 +21,7 @@ async function parse(searchParams: PageProps['searchParams']): Promise<{ period:
     const { period, page } = await searchParams;
     return {
         period: period === 'month' ? 'month' : 'week',
-        page: Math.min(100, Math.max(1, parseInt(String(page ?? '1'), 10) || 1)),
+        page: Math.min(MAX_PAGE, Math.max(1, parseInt(String(page ?? '1'), 10) || 1)),
     };
 }
 
@@ -43,14 +44,16 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
 }
 
 async function Results({ period, page }: { period: Period; page: number }) {
-    const clips = await getClips(`order:score date:>=${daysAgo(PERIODS[period])} ${SAFE_TAGS}`, page, PAGE_SIZE, 1800);
+    const tags = `date:>=${daysAgo(PERIODS[period])} ${SAFE_TAGS}`;
+    const [clips, total] = await Promise.all([getClips(`order:score ${tags}`, page, PAGE_SIZE, 1800), getClipCount(tags)]);
+    const last = total === null ? undefined : Math.max(1, Math.min(MAX_PAGE, Math.ceil(total / PAGE_SIZE)));
     return (
         <>
             <ReadyFrames clips={clips} />
             {clips.length > 0
                 ? <ClipGrid clips={clips} priorityCount={VISIBLE_CARDS} />
                 : <p className="py-24 text-center text-muted-foreground">No more clips for this {period}.</p>}
-            <Pagination page={page} hasNext={clips.length >= PAGE_SIZE} href={next => trendingHref(period, next)} />
+            <Pagination page={page} hasNext={clips.length >= PAGE_SIZE && page < (last ?? MAX_PAGE)} href={next => trendingHref(period, next)} last={last} />
         </>
     );
 }

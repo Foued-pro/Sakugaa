@@ -13,7 +13,7 @@ interface PageProps {
     searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-const KEYS = ['anime', 'tag'];
+const KEYS = ['anime'];
 
 function artistDetails(tag: string) {
     const known = FEATURED_ARTISTS.find(a => a.tag === tag);
@@ -50,19 +50,16 @@ export default async function ArtistPage({ params, searchParams }: PageProps) {
         <main className="min-h-screen bg-background text-foreground">
             <div className={`${CONTAINER} pt-32 pb-20`}>
                 <BackLink href="/artists">All animators</BackLink>
-                <div className="mt-8 mb-10">
-                    <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-foreground">{name}</h1>
-                    {style && <p className="text-muted-foreground mt-3 text-lg">Known for: <span className="text-foreground font-medium">{style}</span></p>}
+                <div className="mt-8">
+                    <TagClips
+                        tag={tag}
+                        title={name}
+                        subtitle={style && <p className="text-muted-foreground mt-3 text-lg">Known for: <span className="text-foreground font-medium">{style}</span></p>}
+                        basePath={artistHref(tag)}
+                        state={state}
+                        filters={[{ key: 'anime', label: 'Anime', items: facets.series, nameOf: animeName, pageOf: series => ({ href: animeHref(series), label: `All ${animeName(series)} clips` }) }]}
+                    />
                 </div>
-                <TagClips
-                    tag={tag}
-                    basePath={artistHref(tag)}
-                    state={state}
-                    filters={[
-                        { key: 'anime', label: 'Anime', items: facets.series, nameOf: animeName, pageOf: series => ({ href: animeHref(series), label: `All ${animeName(series)} clips` }) },
-                        { key: 'tag', label: 'Technique', items: facets.techniques },
-                    ]}
-                />
             </div>
         </main>
     );

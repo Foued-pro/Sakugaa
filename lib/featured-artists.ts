@@ -29,7 +29,7 @@ export function animeHref(tag: string): string {
     return `/anime/${tagSlug(tag)}`;
 }
 
-/** jujutsu_kaisen_series → Jujutsu Kaisen */
+/** black_clover → Black Clover. « _series » (toute la franchise) reste affiché : la série seule a souvent sa propre étiquette. */
 export function animeName(tag: string): string {
-    return prettyTag(tag.replace(/_series$/, ''));
+    return prettyTag(tag);
 }

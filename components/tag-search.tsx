@@ -13,7 +13,31 @@ function loadTags() {
     return tagsPromise;
 }
 
-export function TagSearch({ tags }: { tags: string[] }) {
+// Les titres d'anime, à écarter quand on cherche à l'intérieur d'une page.
+let animePromise: Promise<Set<string>> | null = null;
+function loadAnime() {
+    animePromise ??= fetch('/anime.json')
+        .then(res => res.ok ? res.json() as Promise<[string, number][]> : Promise.reject(new Error(String(res.status))))
+        .then(list => new Set(list.map(([name]) => name)))
+        .catch(() => { animePromise = null; return new Set<string>(); });
+    return animePromise;
+}
+
+interface TagSearchProps {
+    tags: string[];
+    /** Page où mène la recherche, et nom du paramètre qui porte les étiquettes. */
+    basePath?: string;
+    param?: string;
+    /** Autres paramètres de l'adresse à garder (filtre, tri). */
+    keep?: Record<string, string>;
+    /** Sans titres d'anime : pour chercher dans une page d'anime ou d'animateur. */
+    withoutAnime?: boolean;
+    /** Étiquette de la page elle-même, jamais proposée. */
+    own?: string;
+    placeholder?: string;
+}
+
+export function TagSearch({ tags, basePath = '/animations', param = 'search', keep = {}, withoutAnime = false, own, placeholder = 'Search animator, series...' }: TagSearchProps) {
     const router = useRouter();
     const [pending, startTransition] = useTransition();
     const [value, setValue] = useState('');
@@ -35,8 +59,10 @@ export function TagSearch({ tags }: { tags: string[] }) {
     }, [tagsKey]);
 
     const go = (next: string[]) => {
-        const query = next.length ? `?${new URLSearchParams({ search: next.join(' ') })}` : '';
-        startTransition(() => router.push(`/animations${query}`));
+        const params = new URLSearchParams(keep);
+        if (next.length) params.set(param, next.join(' '));
+        const query = params.toString();
+        startTransition(() => router.push(query ? `${basePath}?${query}` : basePath));
     };
 
     const reset = () => {
@@ -58,14 +84,14 @@ export function TagSearch({ tags }: { tags: string[] }) {
         const query = next.trim().toLowerCase().replace(/\s+/g, '_');
         latest.current = query;
         if (query.length < 2) return setSuggestions([]);
-        const all = await loadTags();
+        const [all, anime] = await Promise.all([loadTags(), withoutAnime ? loadAnime() : null]);
         if (latest.current !== query) return;
 
         // La liste est triée par popularité : on peut s'arrêter aux premiers résultats.
         const starts: string[] = [];
         const contains: string[] = [];
         for (const tag of all) {
-            if (tags.includes(tag)) continue;
+            if (tags.includes(tag) || tag === own || anime?.has(tag)) continue;
             if (tag.startsWith(query)) starts.push(tag);
             else if (contains.length < 8 && tag.includes(query)) contains.push(tag);
             if (starts.length === 8) break;
@@ -94,7 +120,7 @@ export function TagSearch({ tags }: { tags: string[] }) {
                 <input
                     type="text"
                     role="combobox"
-                    aria-label="Search by animator, series or technique"
+                    aria-label={placeholder.replace(/\.+$/, "")}
                     aria-expanded={suggestions.length > 0}
                     aria-controls="tag-suggestions"
                     aria-activedescendant={selected >= 0 ? `tag-suggestion-${selected}` : undefined}
@@ -102,10 +128,10 @@ export function TagSearch({ tags }: { tags: string[] }) {
                     autoComplete="off"
                     autoCapitalize="none"
                     spellCheck={false}
-                    placeholder="Search animator, series..."
+                    placeholder={placeholder}
                     className="w-full pl-12 pr-24 py-3.5 bg-card border border-border focus:border-white/35 focus:shadow-[0_0_0_4px_rgba(255,255,255,0.05),0_14px_34px_-10px_rgba(0,0,0,0.8)] rounded-full text-base text-foreground placeholder:text-muted-foreground focus:outline-none transition-[border-color,box-shadow] duration-300"
                     value={value}
-                    onFocus={loadTags}
+                    onFocus={() => { void loadTags(); if (withoutAnime) void loadAnime(); }}
                     onChange={(e) => onChange(e.target.value)}
                     onKeyDown={onKeyDown}
                     onBlur={() => setSuggestions([])}
