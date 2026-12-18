@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
     return (
-        <LegalPage title="Privacy Policy" updated="December 17, 2026">
+        <LegalPage title="Privacy Policy" updated="December 18, 2026">
             <LegalSection title="Who is responsible">
                 <p>
                     Sakugaa is published by Foued Attar, who is responsible for the data described on this page.
@@ -26,9 +26,8 @@ export default function PrivacyPage() {
                     If you decline, Google Analytics is not loaded.
                 </p>
                 <p>
-                    Google Analytics sets cookies whose names start with <code>_ga</code>. They last up to two years and
-                    are removed if you withdraw your consent. Your choice is stored in your browser and we ask again
-                    after six months.
+                    Its cookies last up to two years and are removed if you withdraw your consent. Your choice is stored
+                    in your browser and we ask again after six months.
                 </p>
                 <CookieSettingsButton />
                 <p>
