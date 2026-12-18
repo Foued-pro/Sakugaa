@@ -15,7 +15,7 @@ export const UPDATES: { date: string; items: Update[] }[] = [
         items: [
             {
                 title: 'A smarter search',
-                text: 'Type the name you know, in English, Japanese or short, like AoT or DanMachi. One important word is often enough, and typos are fine. Anime with very long titles now show a shorter name too.',
+                text: 'Type the name you know, in English, Japanese or short, like AoT or DanMachi. One important word is often enough, and typos are fine. Character names work too: Sasuke brings up Naruto. You get all the clips of the anime though, not only the ones with that character, because clips are not labeled by character.',
                 link: { href: '/animations?search=seishun_buta_yarou_wa_bunny_girl_senpai_no_yume_wo_minai_series', label: 'See Bunny Girl Senpai' },
             },
             {
