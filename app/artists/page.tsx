@@ -8,11 +8,11 @@ interface PageProps {
 }
 
 export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
-    const { period, page } = await parsePopular(searchParams);
+    const { period, page } = await parsePopular('artist', searchParams);
     return popularMetadata('artist', period, page);
 }
 
 export default async function ArtistsPage({ searchParams }: PageProps) {
-    const { period, page } = await parsePopular(searchParams);
+    const { period, page } = await parsePopular('artist', searchParams);
     return <PopularList kind="artist" period={period} page={page} />;
 }

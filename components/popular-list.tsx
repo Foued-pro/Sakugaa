@@ -23,17 +23,20 @@ const KINDS = {
 
 type Params = Promise<{ period?: string | string[]; page?: string | string[] }>;
 
-export async function parsePopular(searchParams: Params): Promise<{ period: Period; page: number }> {
+/** Classement affiché d'abord. En une semaine, trop d'animateurs n'ont qu'un clip, souvent le même. */
+const DEFAULT_PERIOD: Record<Kind, Period> = { anime: 'week', artist: 'month' };
+
+export async function parsePopular(kind: Kind, searchParams: Params): Promise<{ period: Period; page: number }> {
     const { period, page } = await searchParams;
     return {
-        period: period === 'month' ? 'month' : 'week',
+        period: period === 'month' || period === 'week' ? period : DEFAULT_PERIOD[kind],
         page: Math.min(MAX_PAGE, Math.max(1, parseInt(String(page ?? '1'), 10) || 1)),
     };
 }
 
 function popularHref(kind: Kind, period: Period, page = 1) {
     const params = new URLSearchParams();
-    if (period === 'month') params.set('period', period);
+    if (period !== DEFAULT_PERIOD[kind]) params.set('period', period);
     if (page > 1) params.set('page', String(page));
     const query = params.toString();
     return query ? `${KINDS[kind].path}?${query}` : KINDS[kind].path;
@@ -45,7 +48,7 @@ export function popularMetadata(kind: Kind, period: Period, page: number): Metad
         title: `Popular ${what} this ${period}` + (page > 1 ? `, page ${page}` : ''),
         description: `The ${what} with the best-rated sakuga clips of the ${period}. Search any of them to watch all their animation cuts.`,
         alternates: { canonical: popularHref(kind, period, page) },
-        ...(page > 1 || period === 'month' ? { robots: { index: false, follow: true } } : {}),
+        ...(page > 1 || period !== DEFAULT_PERIOD[kind] ? { robots: { index: false, follow: true } } : {}),
     };
 }
 
