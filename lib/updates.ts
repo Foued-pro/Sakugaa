@@ -14,6 +14,10 @@ export const UPDATES: { date: string; items: Update[] }[] = [
         date: '2026-12-18',
         items: [
             {
+                title: 'Spot the clips you can compare',
+                text: 'Clips with a drawing version now have a Compare label on their card, so you can see them before opening.',
+            },
+            {
                 title: 'Pick a season or a movie',
                 text: 'Many anime now have buttons to see only one season or one movie. You can also type it in the search, like “attack on titan s2”, and the seasons show up in the suggestions as you type.',
                 link: { href: '/anime/my-hero-academia-series', label: 'Try it with My Hero Academia' },
