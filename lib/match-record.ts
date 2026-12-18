@@ -3,7 +3,7 @@ import type { Framing } from './framing';
 import type { Piece } from './pieces';
 
 /** À augmenter quand la recherche change : les anciens résultats sont refaits, sauf ceux vérifiés à la main. */
-export const MATCH_VERSION = 1;
+export const MATCH_VERSION = 2;
 
 interface StillRecord { time: number | null; sure: boolean; framing: Framing | null; ratio: number; sheet: number }
 /** Deux vidéos (« pieces », null sans calage sûr), ou une vidéo et un dessin fixe (« still »). */
