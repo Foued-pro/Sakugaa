@@ -3,9 +3,11 @@
  * Les pages appellent ces fonctions pendant le rendu : le navigateur reçoit
  * directement le HTML rempli, sans aller-retour supplémentaire.
  */
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { cache } from 'react';
 import hiddenAnime from '@/data/hidden-anime.json';
 import { cachedFetch } from '@/lib/edge-cache';
+import { keepIncomplete } from '@/lib/incomplete';
 import { prettyTag } from '@/lib/pretty-tag';
 import { frameUrl, imageUrl, videoUrl } from '@/lib/proxy';
 import { isFirstSeason, isSeasonTag, seasonOf } from '@/lib/season';
@@ -34,10 +36,22 @@ type TagTypes = Record<string, TagType>;
 /** Pages de 100 clips lues, au plus, pour trouver la première saison. */
 const FIRST_SEASON_PAGES = 12;
 
+/** Sakugabooru n'a pas répondu : la page en cours ne sera pas gardée longtemps. */
+function markIncomplete() {
+    try {
+        keepIncomplete(getCloudflareContext().ctx);
+    } catch {
+        // Hors de Cloudflare : aucune page n'est gardée.
+    }
+}
+
 async function api<T>(path: string, params: Record<string, string | number>, revalidate: number): Promise<T> {
     const query = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
-    const res = await cachedFetch(`${API}/${path}?${query}`, revalidate, { headers: HEADERS });
-    if (!res.ok) throw new Error(`Sakugabooru ${path}: HTTP ${res.status}`);
+    const res = await cachedFetch(`${API}/${path}?${query}`, revalidate, { headers: HEADERS }).catch((error: unknown) => { markIncomplete(); throw error; });
+    if (!res.ok) {
+        markIncomplete();
+        throw new Error(`Sakugabooru ${path}: HTTP ${res.status}`);
+    }
     return res.json() as Promise<T>;
 }
 
@@ -79,6 +93,7 @@ function toCard(post: SakugabooruPost, types: TagTypes): ClipCardData {
         frame: isVideo ? frameUrl(post.file_url) : '',
         poster: posterUrl(post),
         explicit: post.rating === 'e',
+        comparable: Boolean(post.parent_id || post.has_children),
     };
 }
 
@@ -91,13 +106,15 @@ function splitSeason(tags: string): { season: number | null; others: string } {
 
 const withSource = (others: string, season: number) => `${others} source:*(S${season}*`;
 
-/** Première saison : rien ne la marque, on garde donc les épisodes où aucune autre saison n'est écrite. Null si l'anime n'en marque aucune : il n'a alors qu'une saison. */
+const withoutOrder = (tags: string) => tags.split(' ').filter(tag => !tag.startsWith('order:')).join(' ');
+
+/** Première saison, les mieux notés d'abord : rien ne la marque, on garde donc les épisodes où aucune autre saison n'est écrite. Null si l'anime n'en marque aucune : il n'a alors qu'une saison. */
 const getFirstSeason = cache(async (others: string) => {
     const marked = await getClipCount(withSource(others, 2));
     if (!marked) return null;
     const total = await getClipCount(`${others} source:#*`) ?? 0;
     const pages = Math.min(FIRST_SEASON_PAGES, Math.ceil(total / 100));
-    const results = await Promise.all(Array.from({ length: pages }, (_, i) => getPosts(`${others} source:#*`, 100, i + 1, 21_600)));
+    const results = await Promise.all(Array.from({ length: pages }, (_, i) => getPosts(`${others} source:#* order:score`, 100, i + 1, 21_600)));
     return {
         posts: results.flatMap(result => result.posts).filter(post => isFirstSeason(post.source ?? '')),
         types: Object.assign({}, ...results.map(result => result.types)) as TagTypes,
@@ -107,8 +124,10 @@ const getFirstSeason = cache(async (others: string) => {
 export async function getClips(tags = '', page = 1, limit = PAGE_SIZE, revalidate = 300): Promise<ClipCardData[]> {
     const { season, others } = splitSeason(tags);
     if (season === 1) {
-        const first = await getFirstSeason(others);
-        if (first) return first.posts.slice((page - 1) * limit, page * limit).map(p => toCard(p, first.types));
+        // Le même appel que pour compter les clips : les pages de Sakugabooru ne sont lues qu'une fois.
+        const first = await getFirstSeason(withoutOrder(others));
+        const posts = others.includes('order:score') ? first?.posts : first?.posts.toSorted((a, b) => b.id - a.id);
+        if (first && posts) return posts.slice((page - 1) * limit, page * limit).map(p => toCard(p, first.types));
         return getClips(others, page, limit, revalidate);
     }
     if (season) return getClips(withSource(others, season), page, limit, revalidate);
@@ -297,14 +316,15 @@ export async function getTopSeries(limit: number): Promise<ArtistTag[]> {
 export async function getClipCount(tags: string): Promise<number | null> {
     const { season, others } = splitSeason(tags);
     if (season && season > 1) return getClipCount(withSource(others, season));
-    if (season) return (await getFirstSeason(others).catch(() => null))?.posts.length ?? getClipCount(others);
+    if (season) return (await getFirstSeason(withoutOrder(others)).catch(() => null))?.posts.length ?? getClipCount(others);
     try {
         const query = new URLSearchParams({ tags, limit: '1' });
         const res = await cachedFetch(`${API}/post.xml?${query}`, 3600, { headers: HEADERS });
-        if (!res.ok) return null;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const match = /<posts count="(\d+)"/.exec(await res.text());
         return match ? Number(match[1]) : null;
     } catch {
+        markIncomplete();
         return null;
     }
 }

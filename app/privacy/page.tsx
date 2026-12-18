@@ -26,16 +26,16 @@ export default function PrivacyPage() {
                 </p>
                 <p>
                     After 30 days the details of your visit are deleted, and after three months the general numbers are
-                    deleted too. If you&apos;d rather not be counted at all, <Link href="/contact" className={legalLink}>send me a message</Link> and
-                    we&apos;ll sort it out.
+                    deleted too. If you&apos;d rather not be counted, choose Decline in the banner, or below if you already closed it.
                 </p>
             </LegalSection>
 
             <LegalSection title="Cookies">
                 <p>
                     The banner you see on your first visit is about Google Analytics, a Google tool that also counts visits
-                    and shows me where people come from. It only runs if you accept. If you decline, Google Analytics gets nothing
-                    about your visit and you won&apos;t see any difference on the site.
+                    and shows me where people come from. It only runs if you accept. If you decline, the site also stops
+                    remembering the pages you open and what you search for, and only keeps the technical record of each request, which I need to
+                    spot errors and robots. You won&apos;t see any difference on the site.
                 </p>
                 <p>
                     If you accept, its cookies can stay in your browser for up to two years, unless you change your mind,

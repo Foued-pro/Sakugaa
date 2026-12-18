@@ -3,28 +3,14 @@
 import Link from "next/link";
 import Script from "next/script";
 import { useSyncExternalStore } from "react";
+import { readChoice, writeChoice } from "@/lib/consent";
 
 const GA_ID = 'G-J55R47HKP4';
-const STORAGE_KEY = 'analytics-consent';
 const CHANGE_EVENT = 'analytics-consent-change';
-/** Le choix est redemandé au bout de six mois. */
-const MAX_AGE = 182 * 86_400_000;
 
 type Consent = 'granted' | 'denied' | 'unset' | 'loading';
 
-// Si le navigateur interdit le stockage, le choix vaut pour la visite en cours.
-let sessionChoice: Consent | null = null;
-
-function readConsent(): Consent {
-    if (sessionChoice) return sessionChoice;
-    try {
-        const [choice, date] = (localStorage.getItem(STORAGE_KEY) ?? '').split(':');
-        const fresh = Date.now() - Number(date) < MAX_AGE;
-        return fresh && (choice === 'granted' || choice === 'denied') ? choice : 'unset';
-    } catch {
-        return 'unset';
-    }
-}
+const readConsent = (): Consent => readChoice() ?? 'unset';
 
 function clearAnalyticsCookies() {
     const root = location.hostname.split('.').slice(-2).join('.');
@@ -37,21 +23,15 @@ function clearAnalyticsCookies() {
 }
 
 function saveConsent(choice: 'granted' | 'denied') {
-    sessionChoice = choice;
     // Les anciens visiteurs peuvent avoir des cookies posés avant ce bandeau.
     if (choice === 'denied') clearAnalyticsCookies();
-    try {
-        localStorage.setItem(STORAGE_KEY, `${choice}:${Date.now()}`);
-    } catch { /* stockage indisponible */ }
+    writeChoice(choice);
     window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
 function resetConsent() {
     const wasGranted = readConsent() === 'granted';
-    sessionChoice = null;
-    try {
-        localStorage.removeItem(STORAGE_KEY);
-    } catch { /* stockage indisponible */ }
+    writeChoice(null);
 
     if (!wasGranted) {
         window.dispatchEvent(new Event(CHANGE_EVENT));

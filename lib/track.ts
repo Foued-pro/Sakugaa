@@ -1,3 +1,5 @@
+import { readChoice } from '@/lib/consent';
+
 let arrived = false;
 
 export type TrackedAction = 'compare' | 'empty' | 'favorite' | 'share' | 'download' | 'error' | 'search' | 'comparable' | 'slider';
@@ -8,6 +10,8 @@ export type TrackedAction = 'compare' | 'empty' | 'favorite' | 'share' | 'downlo
  */
 function send(body: Record<string, unknown>) {
     if (typeof navigator === 'undefined' || !navigator.sendBeacon) return;
+    // « Decline » dans le bandeau : rien n'est envoyé.
+    if (readChoice() === 'denied') return;
     try {
         navigator.sendBeacon('/api/hit', new Blob([JSON.stringify(body)], { type: 'application/json' }));
     } catch { /* statistiques seulement */ }

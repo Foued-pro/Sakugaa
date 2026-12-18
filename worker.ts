@@ -7,6 +7,7 @@
 import next from './.open-next/worker.js';
 import { errorNote } from './lib/error-note';
 import { frameKey, frameResponse, frameStoreKey, frameTime, type FrameStore } from './lib/frame-key';
+import { isIncomplete } from './lib/incomplete';
 import { markRobot } from './lib/robot-visit';
 import { damagedState, ROUTER_STATE } from './lib/router-state';
 import { accountResponse } from './server/accounts';
@@ -25,6 +26,8 @@ const NOTE = 'x-sakugaa-note';
 const FRESH_MS = 600_000;
 /** Une page périmée est encore servie ce temps-là, pendant qu'une neuve se prépare. */
 const KEEP_SECONDS = 86_400;
+/** Page où il manque des clips, Sakugabooru étant en panne : elle sera vite refaite. */
+const INCOMPLETE_SECONDS = 60;
 const REFRESH_LOCK_SECONDS = 60;
 const FRESH_UNTIL = 'X-Fresh-Until';
 const REFRESH = 'X-Sakugaa-Refresh';
@@ -63,13 +66,16 @@ async function pageKey(request: Request, url: URL, version: string): Promise<str
     return `${url.origin}/__page/${version}/${hash}${url.pathname}${url.search}`;
 }
 
-async function storePage(key: string, response: Response) {
+async function storePage(key: string, response: Response, refreshing: boolean, ctx: Context) {
     const body = await response.text();
     const html = response.headers.get('content-type')?.includes('text/html');
     if (BROKEN.test(body) || (html && !body.trimEnd().endsWith('</html>'))) return;
+    // Lu une fois la page finie. L'ancienne version, complète, vaut mieux qu'une neuve où il manque des clips.
+    const incomplete = isIncomplete(ctx);
+    if (incomplete && refreshing) return;
     const headers = new Headers(response.headers);
-    headers.set('Cache-Control', `public, max-age=${KEEP_SECONDS}`);
-    headers.set(FRESH_UNTIL, String(Date.now() + FRESH_MS));
+    headers.set('Cache-Control', `public, max-age=${incomplete ? INCOMPLETE_SECONDS : KEEP_SECONDS}`);
+    headers.set(FRESH_UNTIL, String(Date.now() + (incomplete ? INCOMPLETE_SECONDS * 1000 : FRESH_MS)));
     // Le cache de Cloudflare ne sait pas gérer Vary : la clé s'en charge.
     headers.delete('Vary');
     await pageCache().put(key, new Response(body, { headers }));
@@ -91,7 +97,8 @@ async function refreshPage(key: string, request: Request, env: Env) {
 
 async function servePage(request: Request, url: URL, version: string, env: Env, ctx: Context): Promise<Response> {
     const key = await pageKey(request, url, version);
-    const hit = request.headers.has(REFRESH) && isInternal(request) ? undefined : await pageCache().match(key);
+    const refreshing = request.headers.has(REFRESH) && isInternal(request);
+    const hit = refreshing ? undefined : await pageCache().match(key);
     if (hit) {
         if (Date.now() > Number(hit.headers.get(FRESH_UNTIL))) ctx.waitUntil(refreshPage(key, request, env).catch(() => {}));
         const headers = new Headers(hit.headers);
@@ -102,7 +109,7 @@ async function servePage(request: Request, url: URL, version: string, env: Env, 
     }
     const response: Response = await next.fetch(request, env, ctx);
     if (response.status === 200 && !response.headers.has('set-cookie')) {
-        ctx.waitUntil(storePage(key, response.clone()).catch(() => {}));
+        ctx.waitUntil(storePage(key, response.clone(), refreshing, ctx).catch(() => {}));
     }
     return response;
 }

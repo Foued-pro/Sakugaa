@@ -85,8 +85,8 @@ export function HomeSearch({ size = "normal", centered = false, quickTags }: { s
                     autoComplete="off"
                     autoCapitalize="none"
                     spellCheck={false}
-                    placeholder="Search anime, animator, or technique..."
-                    className={`w-full rounded-full bg-card border border-border text-foreground placeholder:text-muted-foreground focus:border-white/35 focus:shadow-[0_0_0_4px_rgba(255,255,255,0.05),0_14px_34px_-10px_rgba(0,0,0,0.8)] focus:outline-none transition-[border-color,box-shadow] duration-300 shadow-xs ${
+                    placeholder="Search anime or animator..."
+                    className={`w-full text-ellipsis rounded-full bg-card border border-border text-foreground placeholder:text-muted-foreground focus:border-white/35 focus:shadow-[0_0_0_4px_rgba(255,255,255,0.05),0_14px_34px_-10px_rgba(0,0,0,0.8)] focus:outline-none transition-[border-color,box-shadow] duration-300 shadow-xs ${
                         large ? "pl-13 pr-24 py-4 text-base" : "pl-11 pr-20 py-3.5 text-sm sm:text-base"
                     }`}
                     value={value}

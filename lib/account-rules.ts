@@ -7,6 +7,9 @@ export const AVATAR_MAX_BYTES = 40_000;
 export const REPORT_REASONS = { spam: 'Spam', harassment: 'Harassment or hate', illegal: 'Illegal content', other: 'Something else' } as const;
 export type ReportReason = keyof typeof REPORT_REASONS;
 
+/** Adresse d'une page du site : ni « // », ni espace ou tabulation, que le navigateur ignore et qui mèneraient ailleurs. */
+export const LOCAL_PATH = /^\/(?![/\\])[^\\\s]*$/;
+
 /** Lettres sans accent, chiffres et « _ » : aucun sosie possible avec un autre alphabet. */
 export const NAME_PATTERN = '[A-Za-z0-9_]{3,20}';
 const VALID_NAME = new RegExp(`^${NAME_PATTERN}$`);

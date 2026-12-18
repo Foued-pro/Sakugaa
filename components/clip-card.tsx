@@ -17,6 +17,7 @@ export function ClipCard({ clip, priority = false, className }: { clip: ClipCard
             title={clip.title}
             subtitle={clip.animators || 'Unknown animator'}
             score={clip.score}
+            comparable={clip.comparable ?? false}
             priority={priority}
             blurred={clip.explicit}
             action={<CardFavorite clip={clip} />}

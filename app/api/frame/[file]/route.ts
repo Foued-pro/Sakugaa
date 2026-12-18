@@ -1,6 +1,6 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { edgeCache, fetchWithTimeout } from '@/lib/edge-cache';
-import { DAILY_LIMIT, spendFrame, type BudgetEnv } from '@/lib/frame-budget';
+import { DAILY_LIMIT, isSpent, spendFrame, type BudgetEnv } from '@/lib/frame-budget';
 import { frameKey, frameResponse, frameStoreKey, frameTime, type FrameStore } from '@/lib/frame-key';
 import { findTrailingIndex, joinHeadAndIndex } from '@/lib/mp4';
 import { findWindow } from '@/lib/mp4-window';
@@ -127,12 +127,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
     let store: FrameStore | undefined;
     let budget: BudgetEnv = {};
     try {
-        const env = getCloudflareContext().env as unknown as BudgetEnv & { MEDIA?: Media; FRAME_LIMIT?: RateLimit; FRAMES?: FrameStore };
+        const env = getCloudflareContext().env as unknown as BudgetEnv & { MEDIA?: Media; FRAME_LIMIT?: RateLimit; FRAME_NEW_LIMIT?: RateLimit; FRAMES?: FrameStore };
         media = env.MEDIA;
         store = env.FRAMES;
         budget = env;
-        // Chaque instant est une nouvelle image : sans limite, un robot pourrait en demander à l'infini.
-        if (time && env.FRAME_LIMIT && !(await env.FRAME_LIMIT.limit({ key: rateLimitKey(request) })).success) return missing();
+        // Sans limite, un seul visiteur pourrait épuiser les extractions du jour. Plus stricte avec « ?t= », où chaque instant est une nouvelle image.
+        // Le site lui-même n'a pas d'adresse : il prépare les images de tout le monde.
+        const limiter = time ? env.FRAME_LIMIT : env.FRAME_NEW_LIMIT;
+        if (limiter && request.headers.has('cf-connecting-ip') && !(await limiter.limit({ key: rateLimitKey(request) })).success) return missing({ 'Cache-Control': 'no-store' });
     } catch {
         // Hors de Cloudflare : le navigateur garde la miniature de Sakugabooru.
     }
@@ -142,7 +144,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
     let overloaded = false;
     let spent = false;
     let reason = '';
-    const image = await (time ? frameAt(media, url, Number(time), budget) : firstFrame(media, url, budget)).catch((error: unknown) => {
+    const image = await (isSpent() ? Promise.reject(new Error(DAILY_LIMIT)) : time ? frameAt(media, url, Number(time), budget) : firstFrame(media, url, budget)).catch((error: unknown) => {
         overloaded = isOverloaded(error);
         reason = error instanceof Error ? error.message : 'unknown error';
         spent = reason === DAILY_LIMIT;

@@ -72,10 +72,10 @@ function subscribe(listener: () => void) {
 
 const without = (id: number) => read().filter(clip => clip.id !== id);
 
-export async function toggleFavorite({ id, title, animators, score, isVideo, videoSrc, frame, poster, explicit }: ClipCardData) {
+export async function toggleFavorite({ id, title, animators, score, isVideo, videoSrc, frame, poster, explicit, comparable = false }: ClipCardData) {
     // Relu avant d'écrire : un autre onglet a pu changer la liste entre-temps.
     cache = null;
-    const clip = { id, title, animators, score, isVideo, videoSrc, frame, poster, explicit };
+    const clip = { id, title, animators, score, isVideo, videoSrc, frame, poster, explicit, comparable };
     const removing = read().some(saved => saved.id === id);
     const apply = (remove: boolean) => save(remove ? without(id) : [clip, ...without(id)]);
     apply(removing);

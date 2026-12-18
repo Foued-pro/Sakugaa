@@ -9,7 +9,7 @@ import { GoogleButton } from "@/components/google-button";
 import { Moderation } from "@/components/moderation";
 import { Notifications } from "@/components/notifications";
 import { api, errorCode, setAccount, useAccount, type Account } from "@/lib/account";
-import { NAME_PATTERN } from "@/lib/account-rules";
+import { LOCAL_PATH, NAME_PATTERN } from "@/lib/account-rules";
 import { forgetFavorites } from "@/lib/favorites";
 
 const card = "rounded-2xl border border-border bg-card p-6 md:p-7";
@@ -25,7 +25,7 @@ const MESSAGES: Record<string, string> = {
 const explain = (code: string) => MESSAGES[code] ?? 'Something went wrong. Please try again.';
 
 /** Page du site où revenir après le choix du pseudo. */
-const localPath = (path: string | null) => path && /^\/(?![/\\])/.test(path) ? path : null;
+const localPath = (path: string | null) => path && LOCAL_PATH.test(path) ? path : null;
 
 function NameForm({ account, next }: { account: Account; next: string | null }) {
     const router = useRouter();

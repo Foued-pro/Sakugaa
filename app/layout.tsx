@@ -1,6 +1,6 @@
 import { BrowsingStarted } from "@/components/images-ready";
 import type { Metadata } from "next";
-import { DM_Sans, Instrument_Serif } from "next/font/google";
+import { DM_Sans } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
@@ -12,14 +12,6 @@ const dmSans = DM_Sans({
     subsets: ["latin"],
     variable: "--font-dm-sans",
     weight: ["400", "500", "700"],
-    display: "swap",
-});
-
-const instrumentSerif = Instrument_Serif({
-    subsets: ["latin"],
-    variable: "--font-instrument",
-    weight: "400",
-    style: ["normal", "italic"],
     display: "swap",
 });
 
@@ -63,7 +55,7 @@ export default function RootLayout({
         <head>
             <link rel="preconnect" href="https://www.sakugabooru.com" />
         </head>
-        <body className={`${dmSans.variable} ${instrumentSerif.variable} font-sans antialiased bg-background text-foreground`}>
+        <body className={`${dmSans.variable} font-sans antialiased bg-background text-foreground`}>
         <BrowsingStarted />
         <Navbar />
         {children}

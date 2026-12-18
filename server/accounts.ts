@@ -81,6 +81,7 @@ function parseClip(value: unknown) {
         frame: address('frame'),
         poster: address('poster'),
         explicit: clip.explicit === true,
+        comparable: clip.comparable === true,
     };
 }
 
@@ -135,6 +136,21 @@ async function listComments(url: URL, env: ReadyEnv, user: SessionUser | null): 
     });
 }
 
+/** Compte les messages du jour, même supprimés ensuite : chacun envoie un e-mail. */
+async function underQuota(env: ReadyEnv, userId: string): Promise<boolean> {
+    const day = Math.floor(now() / 86_400);
+    const count = () => env.DB.prepare(`
+        INSERT INTO comment_quota (user_id, day, used) VALUES (?1, ?2, 1)
+        ON CONFLICT (user_id) DO UPDATE SET used = iif(day = ?2, used + 1, 1), day = ?2 RETURNING used`)
+        .bind(userId, day).first<{ used: number }>();
+    const row = await count().catch(async () => {
+        // Créée au premier besoin.
+        await env.DB.prepare('CREATE TABLE IF NOT EXISTS comment_quota (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, day INTEGER NOT NULL, used INTEGER NOT NULL)').run();
+        return count();
+    });
+    return (row?.used ?? 1) <= COMMENTS_PER_DAY;
+}
+
 async function writeComment(request: Request, env: ReadyEnv, user: SessionUser, ctx: Context): Promise<Response> {
     if (!user.name) return fail(403, 'name');
     const body = await readJson(request);
@@ -148,11 +164,10 @@ async function writeComment(request: Request, env: ReadyEnv, user: SessionUser, 
     ).bind(parseId(body.replyTo), clip).first<{ author: string; root: number }>();
     if (body?.replyTo !== undefined && !replied) return fail(404, 'missing');
 
-    const row = await env.DB.prepare(`
-        INSERT INTO comments (clip_id, user_id, body, created_at, root_id) SELECT ?1, ?2, ?3, ?4, ?7
-        WHERE (SELECT COUNT(*) FROM comments WHERE user_id = ?2 AND created_at > ?5) < ?6 RETURNING id`)
-        .bind(clip, user.id, text, now(), now() - 86_400, COMMENTS_PER_DAY, replied?.root ?? null).first<{ id: number }>();
-    if (!row) return fail(429, 'slow');
+    if (!await underQuota(env, user.id)) return fail(429, 'slow');
+    const row = await env.DB.prepare('INSERT INTO comments (clip_id, user_id, body, created_at, root_id) VALUES (?, ?, ?, ?, ?) RETURNING id')
+        .bind(clip, user.id, text, now(), replied?.root ?? null).first<{ id: number }>();
+    if (!row) return fail(500, 'server');
 
     const names = mentions(text);
     if (replied || names.length) {
@@ -191,6 +206,7 @@ async function notifications(request: Request, action: string | undefined, env: 
 async function report(request: Request, id: number, env: ReadyEnv, user: SessionUser, ctx: Context): Promise<Response> {
     const reason = String((await readJson(request))?.reason);
     if (!Object.hasOwn(REPORT_REASONS, reason)) return fail(400, 'invalid');
+    if (!await allowed(env.COMMENT_LIMIT, `report:${user.id}`)) return fail(429, 'slow');
     const { meta } = await env.DB.prepare(`
         INSERT INTO reports (comment_id, user_id, reason, created_at)
         SELECT id, ?2, ?3, ?4 FROM comments WHERE id = ?1 AND user_id <> ?2

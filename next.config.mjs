@@ -28,7 +28,9 @@ const nextConfig = {
     htmlLimitedBots: /.*/,
     async redirects() {
         // Adresse de l'ancien site, encore connue de Google.
-        return [{ source: '/login', destination: '/account', permanent: true }];
+        return [{ source: '/login', destination: '/account', permanent: true },
+            // Page « bientôt » retirée : les commentaires sont sous chaque clip.
+            { source: '/community', destination: '/', permanent: true }];
     },
     async headers() {
         return [

@@ -3,6 +3,7 @@
 html {
   scroll-behavior: smooth;
   color-scheme: dark;
+  scrollbar-color: #3A3A46 transparent;
 }
 
 :root {
@@ -18,7 +19,6 @@ html {
 
 @theme inline {
   --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-instrument), ui-serif, Georgia, serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

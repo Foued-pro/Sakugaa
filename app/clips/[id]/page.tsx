@@ -109,7 +109,7 @@ export default async function ClipPage({ params, searchParams }: PageProps) {
     // Seulement ce qu'il faut pour réafficher la carte.
     const card: ClipCardData = {
         id: clip.id, title: clip.title, animators: clip.animators, score: clip.score, isVideo: clip.isVideo,
-        videoSrc: clip.videoSrc, frame: clip.frame, poster: clip.poster, explicit: clip.explicit,
+        videoSrc: clip.videoSrc, frame: clip.frame, poster: clip.poster, explicit: clip.explicit, comparable: clip.versions.length > 1,
     };
 
     return (

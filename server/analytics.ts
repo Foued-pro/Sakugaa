@@ -23,7 +23,7 @@
  */
 import { rising, searched, watched, type Rising, type Searched, type ViewRow, type Watched } from './audience';
 import { rateLimitKey } from '../lib/rate-limit';
-import { allowed, isReady, type AccountEnv } from './env';
+import { allowed, isReady, siteOrigin, type AccountEnv } from './env';
 import { currentUser } from './session';
 import { collectVisits, KEEP_DAYS, prepareTables, recordStep, type VisitStats } from './visits';
 
@@ -162,14 +162,19 @@ function searchOf(address: URL): string {
 export async function recordHit(request: Request, env: AnalyticsEnv): Promise<Response> {
     const done = new Response(null, { status: 204 });
     if (request.method !== 'POST' || !env.ANALYTICS) return done;
+    // Un autre site ne peut pas gonfler les chiffres.
+    const origin = request.headers.get('origin');
+    if (!origin || ![siteOrigin(env), new URL(request.url).origin].includes(origin)) return done;
     const raw = await request.text().catch(() => '');
     if (raw.length > 2_000) return done;
     let body: { path?: unknown; title?: unknown; ref?: unknown; arrival?: unknown; event?: unknown; detail?: unknown; seconds?: unknown };
     try { body = JSON.parse(raw); } catch { return done; }
-    if (typeof body.path !== 'string' || !body.path.startsWith('/')) return done;
+    const address = typeof body.path === 'string' && body.path.startsWith('/') ? URL.parse(body.path, 'https://sakugaa.com') : null;
+    // Les pages deviennent des liens dans /admin : aucune ne doit mener ailleurs.
+    if (address?.origin !== 'https://sakugaa.com' || address.pathname.startsWith('//')) return done;
+    if (!await allowed(env.ACCOUNT_LIMIT, `hit:${rateLimitKey(request)}`).catch(() => true)) return done;
     if (await isAdmin(request, env)) return done;
 
-    const address = new URL(body.path, 'https://sakugaa.com');
     const person = await visitor(env, request);
     const path = cut(address.pathname, 200);
     if (body.event === 'time') {
@@ -190,10 +195,9 @@ export async function recordHit(request: Request, env: AnalyticsEnv): Promise<Re
     return done;
 }
 
-/** Étape d'une visite. Les robots n'en ont pas, et une même adresse ne peut pas remplir la base. */
+/** Étape d'une visite. Les robots n'en ont pas. */
 async function saveStep(env: AnalyticsEnv, request: Request, step: Pick<Parameters<typeof recordStep>[1], 'visitor' | 'kind' | 'path' | 'detail' | 'title' | 'seconds' | 'source'>) {
     if (!env.DB || botLabel(request)) return;
-    if (!await allowed(env.ACCOUNT_LIMIT, `hit:${rateLimitKey(request)}`).catch(() => true)) return;
     await recordStep(env.DB, { ...step, country: country(request), device: deviceOf(request) })
         .catch(error => console.error('Visite', error instanceof Error ? error.message : error));
 }
@@ -356,7 +360,8 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         q('notes', `SELECT blob3 AS note, blob2 AS path, blob5 AS bot, ${quarter} AS slot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND blob3 != '' AND double1 < 500 AND ${period} GROUP BY note, path, bot, slot ORDER BY slot DESC LIMIT 5000`),
         perDay('users', 'created_at'),
         perDay('comments', 'created_at'),
-        perDay('favorites', 'added_at'),
+        // Seule date en millisecondes : elle départage des favoris ajoutés ensemble.
+        perDay('favorites', 'added_at / 1000'),
         settle(db.prepare('SELECT count(*) AS n FROM users').first<{ n: number }>().then(row => row?.n ?? 0), 0, problems, 'comptes'),
         configured ? settle(outcomes(env, new Date(since * 1000)), null, problems, 'Cloudflare') : Promise.resolve(null),
         settle(db.prepare('SELECT name, created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 20').all<Stats['members'][number]>().then(r => r.results), [], problems, 'pseudos'),
@@ -479,7 +484,15 @@ async function callers(env: AnalyticsEnv, period: string): Promise<Record<string
  * une fois par heure. Relu avec « npm run stats », sans passer par la page /admin.
  */
 export async function saveSnapshot(env: AnalyticsEnv): Promise<void> {
-    if (!env.CF_ANALYTICS_TOKEN || !env.CF_ACCOUNT_ID || !env.DB) return;
+    if (!env.DB) return;
+    await prepareTables(env.DB);
+    const now = Math.floor(Date.now() / 1000);
+    // Même si les statistiques ne peuvent plus être lues, les anciennes données sont effacées à temps.
+    await env.DB.batch([
+        env.DB.prepare('DELETE FROM snapshots WHERE at < ?').bind(now - SNAPSHOT_DAYS * DAY),
+        env.DB.prepare('DELETE FROM steps WHERE at < ?').bind(now - KEEP_DAYS * DAY),
+    ]);
+    if (!env.CF_ANALYTICS_TOKEN || !env.CF_ACCOUNT_ID) return;
     const at = Math.floor(Date.now() / 1000 / QUARTER) * QUARTER;
     const period = `timestamp >= toDateTime(${at - QUARTER}) AND timestamp < toDateTime(${at})`;
     const problems: string[] = [];
@@ -492,16 +505,12 @@ export async function saveSnapshot(env: AnalyticsEnv): Promise<void> {
     ]);
     // Le déroulé des visites n'est gardé que 30 jours : seuls ses totaux vont dans le résumé.
     if (day?.visits) day.visits.recent = [];
+    // Ni les pseudos : un compte supprimé doit disparaître tout de suite.
+    if (day) day.members = [];
     // Une copie par heure : seulement le haut des listes.
     if (day) Object.assign(day, { searches: day.searches.slice(0, 60), empty: day.empty.slice(0, 60), typed: day.typed?.slice(0, 100), clips: day.clips?.slice(0, 30) });
     const quarter = { version: env.VERSION?.id ?? '', deployedAt: env.VERSION?.timestamp ?? '', requests, incidents, callers: who, cloudflareLastHour: cloud, problems };
-    await prepareTables(env.DB);
-    const now = Math.floor(Date.now() / 1000);
-    await env.DB.batch([
-        env.DB.prepare('INSERT OR REPLACE INTO snapshots (at, quarter, day) VALUES (?, ?, ?)').bind(at, JSON.stringify(quarter), day && JSON.stringify(day)),
-        env.DB.prepare('DELETE FROM snapshots WHERE at < ?').bind(now - SNAPSHOT_DAYS * DAY),
-        env.DB.prepare('DELETE FROM steps WHERE at < ?').bind(now - KEEP_DAYS * DAY),
-    ]);
+    await env.DB.prepare('INSERT OR REPLACE INTO snapshots (at, quarter, day) VALUES (?, ?, ?)').bind(at, JSON.stringify(quarter), day && JSON.stringify(day)).run();
 }
 
 /* ---------- Alertes ---------- */
@@ -544,7 +553,7 @@ export async function checkAlerts(env: AnalyticsEnv): Promise<void> {
     const past = day.filter(counted);
     const slots = new Set(past.map(row => row.slot)).size;
     const average = past.reduce((sum, row) => sum + n(row.n), 0) / Math.max(1, slots);
-    const killed = cloud.filter(row => row.status === 'exceededResources').reduce((sum, row) => sum + row.requests, 0);
+    const killed = cloud.filter(row => CUT.has(row.status)).reduce((sum, row) => sum + row.requests, 0);
 
     const alerts: { kind: string; subject: string; lines: string[] }[] = [];
     if (humanErrors >= HUMAN_ERRORS && humanErrors >= humans * HUMAN_ERROR_RATE) {

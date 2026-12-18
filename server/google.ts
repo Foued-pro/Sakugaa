@@ -1,4 +1,5 @@
 /** Connexion avec Google (OpenID Connect, code + PKCE). On ne demande ni l'e-mail, ni le nom, ni la photo. */
+import { LOCAL_PATH } from '../lib/account-rules';
 import { decodeBase64url, hmac, randomToken, sha256 } from './crypto';
 import { siteOrigin, type ReadyEnv } from './env';
 import { createSession, now, readCookie, secretCookie } from './session';
@@ -19,7 +20,7 @@ function redirect(location: string, cookies: string[]): Response {
 
 /** Page du site où revenir ; toute autre adresse est remplacée par le compte. */
 export function safePath(value: string | null, origin: string): string {
-    if (!value || value.length > 300 || !/^\/(?![/\\])[^\\\s]*$/.test(value)) return '/account';
+    if (!value || value.length > 300 || !LOCAL_PATH.test(value)) return '/account';
     const url = new URL(value, origin);
     return url.origin === origin && !url.pathname.startsWith('//') && !url.pathname.startsWith('/api/') ? url.pathname + url.search : '/account';
 }

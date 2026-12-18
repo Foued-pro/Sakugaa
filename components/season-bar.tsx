@@ -24,7 +24,7 @@ export function SeasonBar({ tag, tags, href }: {
         <nav aria-label="Seasons and movies" className="sm:flex items-start gap-4">
             <p className="w-16 shrink-0 mb-2 sm:mb-0 sm:pt-1 text-sm text-muted-foreground">{family.parts.some(seasonNumber) ? 'Season' : 'Title'}</p>
             {/* Sur mobile, une seule ligne qui défile. */}
-            <div className="flex gap-2 overflow-x-auto sm:flex-wrap -mx-6 px-6 sm:mx-0 sm:px-0 [scrollbar-width:none]">
+            <div className="flex gap-2 overflow-x-auto sm:flex-wrap -mx-5 px-5 sm:mx-0 sm:px-0 [scrollbar-width:none]">
                 {choices.map(([query, label]) => (
                     <Link
                         key={query}

@@ -33,6 +33,8 @@ export interface ClipCardData {
     frame: string;
     poster: string;
     explicit: boolean;
+    /** Une autre version existe : sa page propose la comparaison. Absent des anciens favoris. */
+    comparable?: boolean;
 }
 
 export interface ClipDetail extends ClipCardData {

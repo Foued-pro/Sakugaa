@@ -17,7 +17,7 @@ function Group({ title, versions, currentId, className = '' }: { title: string; 
             <h3 className="text-sm text-muted-foreground mb-3">
                 {title}{versions.length > 1 && <span className="tabular-nums"> ({versions.length})</span>}
             </h3>
-            <ul className="flex gap-3 overflow-x-auto pb-2">
+            <ul className="flex gap-3 overflow-x-auto pb-2 [scrollbar-width:thin]">
                 {versions.map(version => {
                     const current = version.id === currentId;
                     return (

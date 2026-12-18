@@ -8,7 +8,7 @@ import { DrawingReveal } from "@/components/drawing-reveal";
 import { HeroVideo } from "@/components/hero-video";
 import { HomeSearch } from "@/components/home-search";
 import { LinkPending, PendingLabel } from "@/components/link-pending";
-import { MediaCard, ScoreBadge } from "@/components/media-card";
+import { CompareBadge, MediaCard, ScoreBadge } from "@/components/media-card";
 import { ReadyFrames } from "@/components/ready-frames";
 import { animeHref } from "@/lib/featured-artists";
 import type { ClipCardData } from "@/app/type/sakugabooru";
@@ -49,6 +49,7 @@ function FeaturedClip({ clip, period }: { clip: ClipCardData; period: string }) 
             <div className="absolute top-4 left-4 flex items-center gap-2">
                 <span className="rounded-full bg-black/65 px-3 py-0.5 text-xs font-bold text-white">Top clip this {period}</span>
                 {clip.score > 0 && <ScoreBadge score={clip.score} />}
+                {clip.comparable && <CompareBadge />}
             </div>
             <div className="absolute inset-x-0 bottom-0 p-4 md:p-7 flex items-end justify-between gap-4">
                 <div className="min-w-0">
