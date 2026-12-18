@@ -6,7 +6,8 @@
  */
 import { decodeFrames } from '@/lib/decode-frames';
 import { alignShots, type Shot, type Table } from '@/lib/align-shots';
-import { bestFraming, frameImage, H, likelyFramings, ratioOf, W, type Framing, type Gray } from '@/lib/framing';
+import { bestFraming, fitRect, frameImage, H, likelyFramings, ratioOf, stretch, W, type Framing, type Gray } from '@/lib/framing';
+import { exactEdges, type Alike, type Frames, type Passage } from '@/lib/exact-edges';
 import { joinPieces, type Piece } from '@/lib/pieces';
 
 const FRAME = 1001 / 24000;
@@ -447,30 +448,75 @@ async function findPieces(a: Samples, b: Samples, signal: AbortSignal, onProgres
         await breathe();
         signal.throwIfAborted();
     };
-    let shots = await alignShots(featuresA, plain, tables, pauseFrom(0));
+    // Avec toutes les images, les bords se règlent à la fin, à l'image près.
+    const snap = !a.between || !b.between;
+    let finest = tables[0]!;
+    let shots = await alignShots(featuresA, plain, tables, pauseFrom(0), snap);
     if (shots.length) {
         const exact = await findFraming(featuresA, b, shots, framings, ratio, signal);
         if (exact) {
             const featuresB = await describeAll(b.images, exact, ratio, signal);
             const { table } = await search(featuresA, featuresB, signal);
-            const better = await alignShots(featuresA, featuresB, [table], pauseFrom(0.5), true);
+            const better = await alignShots(featuresA, featuresB, [table], pauseFrom(0.5), snap, true);
             if (length(better) >= length(shots) * MIN_KEPT) {
                 framings.splice(0, framings.length, exact);
                 shots = better;
+                finest = table;
             }
         }
     }
-    const pieces: Piece[] = [];
-    for (const shot of shots) {
-        pieces.push({ from: shot.first * STEP, to: (shot.last + 1) * STEP, offset: await refine(featuresA, b, shot, framings[shot.zoom]!, ratio, signal) });
+    if (shots.length) {
+        const passages: Passage[] = [];
+        for (const shot of shots) {
+            const offset = await refine(featuresA, b, shot, framings[shot.zoom]!, ratio, signal);
+            passages.push({ first: shot.first * 2, last: shot.last * 2 + 1, shift: Math.round(offset / FRAME) });
+        }
+        /** Ressemblance moyenne au-dessus de l'habitude, d'après la meilleure recherche. */
+        const alike: Alike = (first, last, shift) => {
+            let [sum, count] = [0, 0];
+            for (let i = first >> 1; i <= last >> 1; i++) {
+                const j = Math.round(i + shift / 2);
+                if (i >= featuresA.length || j < 0 || j >= b.images.length) continue;
+                sum += finest.excess[i * b.images.length + j]! / finest.deviation;
+                count++;
+            }
+            return count > 0 && sum / count > MIN_ALIKE;
+        };
+        const exact = snap ? passages : exactEdges(passages, framesOf(allFrames(a)), framesOf(allFrames(b)), alike);
+        return joinPieces(exact.map(({ first, last, shift, strayStart, strayEnd }) => {
+            const piece: Piece = { from: first * FRAME, to: (last + 1) * FRAME, offset: shift * FRAME };
+            if (strayStart) piece.earliest = (first + shift + 1.5) * FRAME;
+            if (strayEnd) piece.latest = (last + shift - 0.5) * FRAME;
+            return piece;
+        }));
     }
-    if (pieces.length) return joinPieces(pieces);
     return single && [{ from: 0, to: Infinity, offset: await refine(featuresA, b, single, framings[single.zoom]!, ratio, signal) }];
+}
+
+/** Toutes les images dans l'ordre. */
+const allFrames = ({ images, between }: Samples): Gray[] => images.flatMap((image, index) => {
+    const next = between?.[index];
+    return next ? [image, next] : [image];
+});
+
+/** Changement d'une image à la suivante, calculé seulement là où il sert. */
+function framesOf(images: Gray[]): Frames {
+    const whole = fitRect(W / H);
+    const features = new Map<number, Float32Array>();
+    const featureAt = (index: number) => {
+        const known = features.get(index);
+        if (known) return known;
+        const feature = describe(stretch(images[index]!, whole));
+        features.set(index, feature);
+        return feature;
+    };
+    return { count: images.length, change: index => (index > 0 && index < images.length ? 1 - similarity(featureAt(index - 1), featureAt(index)) : 0) };
 }
 
 const length = (shots: Shot[]) => shots.reduce((sum, { first, last }) => sum + last - first + 1, 0);
 /** Le deuxième passage peut écarter des erreurs du premier, mais pas en perdre la moitié. */
 const MIN_KEPT = 0.6;
+const MIN_ALIKE = 0.5;
 const MIN_GAIN = 1.1;
 const FRAMING_SHOTS = 4;
 const FRAMING_IMAGES = 6;

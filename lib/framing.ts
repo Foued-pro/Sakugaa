@@ -59,6 +59,9 @@ function draw(image: Gray, from: Rect, to: Rect): Float32Array {
     return output;
 }
 
+/** L'image entière, étirée à cette place. */
+export const stretch = (image: Gray, to: Rect) => draw(image, { x: 0, y: 0, width: image.width, height: image.height }, to);
+
 function zoomIn(image: Float32Array, zoom: number): Float32Array {
     if (zoom === 1) return image;
     const output = new Float32Array(SIZE);

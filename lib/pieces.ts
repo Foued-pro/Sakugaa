@@ -8,11 +8,16 @@ export interface Piece {
     to: number;
     /** Avance de la deuxième vidéo sur la première pendant ce passage, en secondes. */
     offset: number;
+    /** Première et dernière image nettes de la deuxième vidéo, si le bord tombe sur une image parasite. */
+    earliest?: number;
+    latest?: number;
 }
 
 /** Trou trop court pour y arrêter une vidéo. */
 const SMALL_GAP = 0.35;
 const SAME_PACE = 0.15;
+/** La fin d'un passage est le début de l'image d'après : en attendant, on reste sur la dernière à lui. */
+const HALF_FRAME = 1001 / 48000;
 
 /** Passages bout à bout ; il ne reste un trou que là où la deuxième vidéo n'a rien à montrer. */
 export function joinPieces(pieces: Piece[]): Piece[] {
@@ -21,7 +26,12 @@ export function joinPieces(pieces: Piece[]): Piece[] {
         const previous = result.at(-1);
         if (previous) {
             const change = Math.abs(piece.offset - previous.offset);
-            if (change < 0.01) { previous.to = piece.to; continue; }
+            if (change < 0.01) {
+                previous.to = piece.to;
+                delete previous.latest;
+                if (piece.latest !== undefined) previous.latest = piece.latest;
+                continue;
+            }
             if (piece.from - previous.to <= SMALL_GAP || change <= SAME_PACE) previous.to = piece.from;
         }
         result.push({ ...piece });
@@ -44,10 +54,10 @@ export interface Place {
 /** Moment de la deuxième vidéo qui va avec ce moment de la première. */
 export function placeFor(pieces: Piece[], time: number): Place {
     const index = Math.max(0, pieces.findLastIndex(piece => piece.from <= time));
-    const { to, offset } = pieces[index]!;
+    const { to, offset, earliest = -Infinity, latest = Infinity } = pieces[index]!;
     const next = pieces[index + 1];
     const held = time > to && next !== undefined;
-    return { time: (held ? to : time) + offset, offset, held, extra: held && Math.abs(next.from + next.offset - to - offset) <= SMALL_GAP };
+    return { time: Math.min(latest, Math.max(earliest, (held ? to - HALF_FRAME : time) + offset)), offset, held, extra: held && Math.abs(next.from + next.offset - to - offset) <= SMALL_GAP };
 }
 
 /** Y a-t-il des passages qui n'existent que dans la première vidéo ? */

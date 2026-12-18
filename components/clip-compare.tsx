@@ -236,7 +236,8 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
 
             const timeA = a.video.currentTime;
             const timeB = b.video.currentTime;
-            const wrapped = timeB < previousB && timeB < JUMP && !waiting;
+            // Lecture ralentie (onglet chargé) : on peut ne voir le retour au début qu'un peu plus tard.
+            const wrapped = timeB < previousB && !waiting && (timeB < JUMP || (previousB > b.video.duration - 2 && timeB < 2));
             // Les dessins ne sont pas toujours dans l'ordre : leur fin n'est pas forcément celle de l'animation.
             const restarted = wrapped && (!pieces || timeA >= pieces.at(-1)!.from);
             if (following.current && pieces) {

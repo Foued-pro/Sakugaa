@@ -48,7 +48,7 @@ function novelty(features: Float32Array[]): Float32Array {
     return result;
 }
 
-export async function alignShots(a: Float32Array[], b: Float32Array[], tables: Table[], pause: (done: number) => Promise<void>, framed = false): Promise<Shot[]> {
+export async function alignShots(a: Float32Array[], b: Float32Array[], tables: Table[], pause: (done: number) => Promise<void>, snap: boolean, framed = false): Promise<Shot[]> {
     const [n, m, zooms] = [a.length, b.length, tables.length];
     const size = zooms * n;
     const points = (zoom: number, i: number, j: number) => {
@@ -106,7 +106,8 @@ export async function alignShots(a: Float32Array[], b: Float32Array[], tables: T
         end = -1;
         state = origins[j * n + i]!;
     }
-    return snapToCuts(keepSure(shots, novelty(a), novelty(b), tables, points, m, framed), findCuts(a), findCuts(b));
+    const sure = keepSure(shots, novelty(a), novelty(b), tables, points, m, framed);
+    return snap ? snapToCuts(sure, findCuts(a), findCuts(b)) : sure;
 }
 
 const CUT_CHANGE = 0.12;
@@ -127,7 +128,7 @@ function findCuts(features: Float32Array[]): Set<number> {
     return cuts;
 }
 
-/** Un passage déborde ou s'arrête souvent à quelques images du vrai changement de plan. */
+/** Sans toutes les images, on se contente d'une sur deux. Un passage déborde ou s'arrête souvent à quelques images du vrai changement de plan. */
 const TRIM = 3;
 const EXTEND = 24;
 function snapToCuts(shots: Shot[], cutsA: Set<number>, cutsB: Set<number>): Shot[] {
