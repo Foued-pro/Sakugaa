@@ -11,3 +11,18 @@ export function frameTime(url: URL): string | undefined {
     const asked = url.searchParams.get('t');
     return asked && TIME.test(asked) ? Number(asked).toFixed(3) : undefined;
 }
+
+/** Nom d'une image dans R2, où chaque image n'est extraite qu'une fois pour toutes. */
+export const frameStoreKey = (file: string, time?: string) =>
+    `v${VERSION}/${file.toLowerCase()}${time ? `@${time}` : ''}.jpg`;
+
+/** Le stockage R2 des images extraites (binding FRAMES), absent tant qu'il n'est pas créé. */
+export interface FrameStore {
+    get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
+    put(key: string, value: ArrayBuffer, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+}
+
+const MONTH = 2_592_000;
+
+export const frameResponse = (image: ArrayBuffer) =>
+    new Response(image, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': `public, max-age=${MONTH}, immutable` } });

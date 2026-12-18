@@ -5,13 +5,14 @@
  */
 // @ts-expect-error : fichier créé par « opennextjs-cloudflare build », sans types.
 import next from './.open-next/worker.js';
-import { frameKey, frameTime } from './lib/frame-key';
+import { frameKey, frameResponse, frameStoreKey, frameTime, type FrameStore } from './lib/frame-key';
 import { accountResponse } from './server/accounts';
 import type { AccountEnv } from './server/env';
 
 interface Env extends AccountEnv {
     VERSION?: { id: string };
     WORKER_SELF_REFERENCE?: { fetch(request: Request): Promise<Response> };
+    FRAMES?: FrameStore;
 }
 interface Context { waitUntil(task: Promise<unknown>): void }
 
@@ -33,11 +34,18 @@ const BROKEN = /\$RX\(|data-dgst=|:E\{"digest"/;
 
 const pageCache = () => (globalThis as unknown as { caches: { default: Cache } }).caches.default;
 
-async function cachedFrame(url: URL, file: string): Promise<Response | undefined> {
-    const hit = await pageCache().match(frameKey(file, frameTime(url)));
+/** Image déjà extraite : dans le cache de cette ville, sinon dans R2, commun à toutes les villes. */
+async function cachedFrame(url: URL, file: string, env: Env, ctx: Context): Promise<Response | undefined> {
+    const time = frameTime(url);
+    const key = frameKey(file, time);
+    const hit = await pageCache().match(key);
     if (hit?.headers.get('content-type') === 'image/jpeg') return hit;
     await hit?.body?.cancel();
-    return undefined;
+    const stored = await env.FRAMES?.get(frameStoreKey(file, time)).catch(() => null);
+    if (!stored) return undefined;
+    const response = frameResponse(await stored.arrayBuffer());
+    ctx.waitUntil(pageCache().put(key, response.clone()).catch(() => {}));
+    return response;
 }
 
 async function pageKey(request: Request, url: URL, version: string): Promise<string> {
@@ -99,7 +107,7 @@ const worker = {
         if (request.method !== 'GET') return next.fetch(request, env, ctx);
 
         const file = url.pathname.match(FRAME)?.[1];
-        if (file) return (await cachedFrame(url, file)) ?? next.fetch(request, env, ctx);
+        if (file) return (await cachedFrame(url, file, env, ctx)) ?? next.fetch(request, env, ctx);
 
         const isPage = !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/_next/') && !url.pathname.startsWith('/cdn-cgi/');
         return isPage && env.VERSION?.id ? servePage(request, url, env.VERSION.id, env, ctx) : next.fetch(request, env, ctx);

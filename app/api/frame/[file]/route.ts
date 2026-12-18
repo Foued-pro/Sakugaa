@@ -1,6 +1,6 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { edgeCache, fetchWithTimeout } from '@/lib/edge-cache';
-import { frameKey, frameTime } from '@/lib/frame-key';
+import { frameKey, frameResponse, frameStoreKey, frameTime, type FrameStore } from '@/lib/frame-key';
 import { findTrailingIndex, joinHeadAndIndex } from '@/lib/mp4';
 import { findWindow } from '@/lib/mp4-window';
 import { rateLimitKey } from '@/lib/rate-limit';
@@ -20,7 +20,6 @@ const OVERLOADED = /too many requests/i;
 const RETRY_DELAYS_MS = [700, 1_800];
 /** En dessous de ce poids, l'image est noire, blanche ou presque unie. */
 const BLANK_BYTES = 22_000;
-const MONTH = 2_592_000;
 const HOUR = 3_600;
 const HEADERS = { 'User-Agent': 'Sakugaa/1.0 (https://sakugaa.com)' };
 
@@ -122,9 +121,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
     if (hit) return hit.headers.get('content-type') === 'image/jpeg' ? hit : missing();
 
     let media: Media | undefined;
+    let store: FrameStore | undefined;
     try {
-        const env = getCloudflareContext().env as unknown as { MEDIA?: Media; FRAME_LIMIT?: RateLimit };
+        const env = getCloudflareContext().env as unknown as { MEDIA?: Media; FRAME_LIMIT?: RateLimit; FRAMES?: FrameStore };
         media = env.MEDIA;
+        store = env.FRAMES;
         // Chaque instant est une nouvelle image : sans limite, un robot pourrait en demander à l'infini.
         if (time && env.FRAME_LIMIT && !(await env.FRAME_LIMIT.limit({ key: rateLimitKey(request) })).success) return missing();
     } catch {
@@ -141,8 +142,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
     });
     // Passager : rien n'est mémorisé, la prochaine visite réessaiera.
     if (overloaded) return missing({ 'Cache-Control': 'no-store' });
+    // Gardée pour toujours : aucune ville n'aura à la refaire.
+    if (image) await store?.put(frameStoreKey(file, time), image, { httpMetadata: { contentType: 'image/jpeg' } }).catch(() => {});
     const response = image
-        ? new Response(image, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': `public, max-age=${MONTH}, immutable` } })
+        ? frameResponse(image)
         // Échec mémorisé une heure, pour ne pas relire la vidéo à chaque visite.
         : new Response('failed', { headers: { 'Content-Type': 'text/plain', 'Cache-Control': `public, max-age=${HOUR}` } });
     // Attendu : la page envoyée juste après doit trouver l'image dans le cache.
