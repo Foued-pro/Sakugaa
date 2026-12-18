@@ -22,8 +22,7 @@ export default function PrivacyPage() {
                 <p>
                     Along with that, it keeps the country and city you&apos;re visiting from, your internet provider, the browser
                     and type of device you&apos;re using, and the site that brought you here if there was one. Your name and your
-                    account are never attached to any of this. The site can tell that two pages were opened by the same person during the
-                    day, but the next day it has no way to recognize you, and it doesn&apos;t save your IP address.
+                    account are never attached to any of this.
                 </p>
                 <p>
                     After 30 days the details of your visit are deleted, and after three months the general numbers are
@@ -48,9 +47,8 @@ export default function PrivacyPage() {
             <LegalSection title="If you create an account">
                 <p>
                     You don&apos;t need an account to watch clips, and without one your list of favorites simply stays in your browser.
-                    If you do want one, you have to be at least 15. You sign in with Google, which gives the site a number
-                    so it can recognize you next time. That number is stored in a scrambled form, and the site never
-                    receives your email address, your real name, your Google photo or your password.
+                    If you do want one, you have to be at least 15. You sign in with Google, and the only thing
+                    the site receives from them is an identifier, so it can recognize you next time.
                 </p>
                 <p>
                     Your account then holds the name and picture you chose, your favorites, your comments, the replies you
@@ -75,8 +73,7 @@ export default function PrivacyPage() {
                 <p>
                     The site runs on Cloudflare, which also stores its data. The videos come directly from Sakugabooru, so your
                     browser connects to their servers when you play one. Google takes care of the sign-in and of my
-                    mailbox, and of Google Analytics if you accepted it. As with any website, these companies can see your IP address
-                    when your browser connects to them, and some of them may handle data outside Europe, for example in the United States.
+                    mailbox, and of Google Analytics if you accepted it. Some of these companies may handle data outside Europe, for example in the United States.
                 </p>
                 <p>There are no ads on Sakugaa and I don&apos;t sell your data to anyone.</p>
             </LegalSection>
