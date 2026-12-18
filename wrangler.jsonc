@@ -9,6 +9,8 @@
     { "pattern": "sakugaa.com/*", "zone_name": "sakugaa.com" }
   ],
   "workers_dev": false,
+  // Donne une adresse en workers.dev aux versions de test, pas au vrai site.
+  "preview_urls": true,
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
