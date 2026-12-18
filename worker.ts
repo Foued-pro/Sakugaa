@@ -8,6 +8,8 @@ import next from './.open-next/worker.js';
 import { frameKey, frameResponse, frameStoreKey, frameTime, type FrameStore } from './lib/frame-key';
 import { accountResponse } from './server/accounts';
 import { checkAlerts, logRequest, recordHit, type AnalyticsEnv } from './server/analytics';
+import { isReady } from './server/env';
+import { currentUser } from './server/session';
 
 interface Env extends AnalyticsEnv {
     VERSION?: { id: string };
@@ -26,6 +28,7 @@ const FRESH_UNTIL = 'X-Fresh-Until';
 const REFRESH = 'X-Sakugaa-Refresh';
 const PAGE_CACHE_CONTROL = 'private, no-cache, no-store, max-age=0, must-revalidate';
 
+const ADMIN_PAGE = '/admin';
 const FRAME = /^\/api\/frame\/([a-f0-9]{32}\.mp4)$/i;
 /** Robots qui cherchent des failles WordPress ou des fichiers secrets. */
 const SCANNER = /\/(wp-|wordpress|xmlrpc|\.env|\.git)|\.php$/i;
@@ -105,6 +108,13 @@ async function handle(request: Request, url: URL, env: Env, ctx: Context): Promi
     const account = await accountResponse(request, url, env, ctx);
     if (account) return account;
     if (request.method !== 'GET') return next.fetch(request, env, ctx);
+
+    // Page des statistiques : une vraie page introuvable pour tous sauf l'admin, et jamais gardée en cache.
+    if (url.pathname === ADMIN_PAGE) {
+        const user = isReady(env) ? await currentUser(request, env).catch(() => null) : null;
+        if (!user?.admin) return next.fetch(new Request(new URL('/__missing', url), request), env, ctx);
+        return next.fetch(request, env, ctx);
+    }
 
     const file = url.pathname.match(FRAME)?.[1];
     if (file) return (await cachedFrame(url, file, env, ctx)) ?? next.fetch(request, env, ctx);
