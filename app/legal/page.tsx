@@ -19,7 +19,7 @@ export default function LegalNoticePage() {
                     <Link href="/contact" className={legalLink}>contact form</Link>.
                 </p>
                 <p>
-                    Donations on Ko-fi are optional and help pay for hosting. They don&apos;t give access to anything more on
+                    Tips on Ko-fi are optional, just a way to say thanks for the work. They don&apos;t give access to anything more on
                     the site.
                 </p>
             </LegalSection>

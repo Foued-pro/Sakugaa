@@ -47,7 +47,7 @@ export function placeFor(pieces: Piece[], time: number): Place {
     const { to, offset } = pieces[index]!;
     const next = pieces[index + 1];
     const held = time > to && next !== undefined;
-    return { time: (held ? to : time) + offset, offset, held, extra: held && next.from + next.offset - to - offset <= SMALL_GAP };
+    return { time: (held ? to : time) + offset, offset, held, extra: held && Math.abs(next.from + next.offset - to - offset) <= SMALL_GAP };
 }
 
 /** Y a-t-il des passages qui n'existent que dans la première vidéo ? */

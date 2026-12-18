@@ -27,6 +27,10 @@ const JUMP_COST = 10;
 /** Les plans sont presque toujours dans le même ordre. */
 const BACK_COST = 4;
 const MIN_SHOT = 8;
+/** Une fois le cadrage exact connu, un vrai plan se détache mieux. */
+const MIN_FRAMED_SHOT = 10;
+/** Les dessins ne sont pas toujours montrés dans l'ordre, mais c'est là qu'on se trompe le plus. */
+const MIN_LOOSE_EXCESS = 0.155;
 /** Mesuré sur de vrais clips : sans rapport, ils restent au-dessous. Une longue vidéo a plus de chances de tomber juste par hasard. */
 const minTotal = (images: number) => Math.min(75, 50 + images * 0.06);
 const GOOD_EXCESS = 0.15;
@@ -44,7 +48,7 @@ function novelty(features: Float32Array[]): Float32Array {
     return result;
 }
 
-export async function alignShots(a: Float32Array[], b: Float32Array[], tables: Table[], pause: (done: number) => Promise<void>): Promise<Shot[]> {
+export async function alignShots(a: Float32Array[], b: Float32Array[], tables: Table[], pause: (done: number) => Promise<void>, framed = false): Promise<Shot[]> {
     const [n, m, zooms] = [a.length, b.length, tables.length];
     const size = zooms * n;
     const points = (zoom: number, i: number, j: number) => {
@@ -102,7 +106,7 @@ export async function alignShots(a: Float32Array[], b: Float32Array[], tables: T
         end = -1;
         state = origins[j * n + i]!;
     }
-    return snapToCuts(keepSure(shots, novelty(a), novelty(b), tables, points, m), findCuts(a), findCuts(b));
+    return snapToCuts(keepSure(shots, novelty(a), novelty(b), tables, points, m, framed), findCuts(a), findCuts(b));
 }
 
 const CUT_CHANGE = 0.12;
@@ -152,8 +156,8 @@ function snapToCuts(shots: Shot[], cutsA: Set<number>, cutsB: Set<number>): Shot
 }
 
 /** Garde la meilleure suite de plans dans l'ordre, si elle est assez solide ; sinon rien. */
-function keepSure(shots: Shot[], newA: Float32Array, newB: Float32Array, tables: Table[], points: (zoom: number, i: number, j: number) => number, m: number): Shot[] {
-    const chains: { shot: Shot; total: number; previous: number }[] = [];
+function keepSure(shots: Shot[], newA: Float32Array, newB: Float32Array, tables: Table[], points: (zoom: number, i: number, j: number) => number, m: number, framed: boolean): Shot[] {
+    const chains: { shot: Shot; score: number; excess: number; total: number; previous: number }[] = [];
     for (const shot of shots) {
         let score = 0;
         let excess = 0;
@@ -165,16 +169,22 @@ function keepSure(shots: Shot[], newA: Float32Array, newB: Float32Array, tables:
             excess += weight * tables[shot.zoom]!.excess[i * m + j]!;
             weights += weight;
         }
-        if (score < MIN_SHOT) continue;
+        if (score < (framed ? MIN_FRAMED_SHOT : MIN_SHOT)) continue;
         let previous = -1;
         chains.forEach((chain, index) => {
             if (chain.shot.last < shot.first + 3 && chain.total > (chains[previous]?.total ?? 0)) previous = index;
         });
-        chains.push({ shot, previous, total: (chains[previous]?.total ?? 0) + score * Math.min(1, excess / weights / GOOD_EXCESS) });
+        chains.push({ shot, previous, score, excess: excess / weights, total: (chains[previous]?.total ?? 0) + score * Math.min(1, excess / weights / GOOD_EXCESS) });
     }
     let index = chains.reduce((best, chain, at) => (chain.total > (chains[best]?.total ?? 0) ? at : best), -1);
     if ((chains[index]?.total ?? 0) < minTotal(m)) return [];
     const result: Shot[] = [];
     for (; index >= 0; index = chains[index]!.previous) result.unshift(chains[index]!.shot);
+    if (framed) {
+        for (const { shot, excess: gain } of [...chains].sort((x, y) => y.score - x.score)) {
+            if (gain >= MIN_LOOSE_EXCESS && result.every(other => shot.last < other.first || shot.first > other.last)) result.push(shot);
+        }
+        result.sort((x, y) => x.first - y.first);
+    }
     return result;
 }

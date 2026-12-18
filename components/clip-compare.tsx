@@ -236,7 +236,9 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
 
             const timeA = a.video.currentTime;
             const timeB = b.video.currentTime;
-            const restarted = timeB < previousB && timeB < JUMP && !waiting;
+            const wrapped = timeB < previousB && timeB < JUMP && !waiting;
+            // Les dessins ne sont pas toujours dans l'ordre : leur fin n'est pas forcément celle de l'animation.
+            const restarted = wrapped && (!pieces || timeA >= pieces.at(-1)!.from);
             if (following.current && pieces) {
                 // Fin d'une des vidéos, ou moment d'avant le début commun : les deux y retournent ensemble.
                 if (restarted || timeA < startA - JUMP) {
@@ -257,7 +259,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                     waiting = true;
                     return;
                 }
-                if (waiting || Math.abs(place.offset - offset.current) > JUMP) b.video.currentTime = Math.max(0, place.time);
+                if (waiting || wrapped || Math.abs(place.offset - offset.current) > JUMP) b.video.currentTime = Math.max(0, place.time);
                 offset.current = place.offset;
                 if (waiting) {
                     waiting = false;
