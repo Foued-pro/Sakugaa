@@ -4,7 +4,7 @@ import type { MatchProgress } from "@/lib/align";
  * Écrit directement dans la page : la progression change à chaque image lue,
  * bien trop souvent pour redessiner toute la fenêtre avec React.
  */
-export function showProgress(root: HTMLElement | null, { percent, read, total, side, video }: MatchProgress) {
+export function showProgress(root: HTMLElement | null, { percent, read, total, side, picture }: MatchProgress) {
     const panel = root?.querySelector<HTMLElement>('[data-progress]');
     if (!root || !panel) return;
     const rounded = String(Math.floor(percent));
@@ -14,11 +14,12 @@ export function showProgress(root: HTMLElement | null, { percent, read, total, s
     if (value) value.textContent = `${rounded}%`;
     if (count) count.textContent = total ? `${read} of ${total} frames checked` : 'Loading both videos';
 
-    const canvas = video && root.querySelectorAll('canvas')[side];
+    const canvas = picture && root.querySelectorAll('canvas')[side];
     if (!canvas) return;
-    const scale = Math.min(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
-    const [width, height] = [video.videoWidth * scale, video.videoHeight * scale];
-    canvas.getContext('2d')?.drawImage(video, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+    const [fullWidth, fullHeight] = 'videoWidth' in picture ? [picture.videoWidth, picture.videoHeight] : [picture.displayWidth, picture.displayHeight];
+    const scale = Math.min(canvas.width / fullWidth, canvas.height / fullHeight);
+    const [width, height] = [fullWidth * scale, fullHeight * scale];
+    canvas.getContext('2d')?.drawImage(picture, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
 }
 
 /** À la place du lecteur pendant la recherche : les images comparées y défilent. */

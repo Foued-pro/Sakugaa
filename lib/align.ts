@@ -3,6 +3,8 @@
  * des images, car ni les couleurs ni les ombres ne se ressemblent, puis on cherche le
  * décalage pour lequel toute la suite d'images correspond. Tout se passe dans le navigateur.
  */
+import { decodeFrames } from '@/lib/decode-frames';
+
 const FRAME = 1001 / 24000;
 /** Une image sur deux suffit pour la recherche ; le réglage final se fait à l'image près. */
 const STEP = 2 * FRAME;
@@ -26,6 +28,9 @@ const MIN_OVERLAP = 8;
 const MIN_SCORE = 6;
 const MIN_LEAD = 2.5;
 
+/** Image à montrer pendant la recherche. */
+export type Picture = HTMLVideoElement | VideoFrame;
+
 export interface MatchProgress {
     percent: number;
     /** Images lues et à lire, des deux côtés. */
@@ -33,7 +38,7 @@ export interface MatchProgress {
     total: number;
     /** Vidéo qui vient d'avancer : 0 à gauche, 1 à droite. */
     side: 0 | 1;
-    video?: HTMLVideoElement;
+    picture?: Picture;
     /** L'iPhone (mode économie d'énergie) attend un toucher pour lire les vidéos. */
     blocked?: boolean;
 }
@@ -43,9 +48,17 @@ const LOADING = 30;
 const READING = 60;
 
 interface SideProgress { loaded: number; read: number; total: number; blocked?: boolean }
-type Report = (change: Partial<SideProgress>, video?: HTMLVideoElement) => void;
+type Report = (change: Partial<SideProgress>, picture?: Picture) => void;
 
-interface Samples { video: HTMLVideoElement; images: Float32Array[] }
+interface Samples {
+    /** Adresse de la vidéo téléchargée. */
+    url: string;
+    images: Float32Array[];
+    /** Images intermédiaires (« between[i] » suit « images[i] »), quand la vidéo a été décodée d'une traite. */
+    between?: Float32Array[];
+    /** Lecteur de secours, quand elle ne peut pas l'être. */
+    video?: HTMLVideoElement;
+}
 
 /** Derniers clips lus : changer de version d'un seul côté ne relit pas l'autre. */
 const recent = new Map<string, Samples>();
@@ -77,7 +90,14 @@ async function start(video: HTMLVideoElement, signal: AbortSignal, onBlocked: ()
     });
 }
 
-const breathe = () => new Promise(resolve => setTimeout(resolve));
+const PAUSE_EVERY_MS = 12;
+let lastPause = 0;
+/** Laisse la page respirer pendant les calculs, mais seulement quand il le faut. */
+async function breathe() {
+    if (performance.now() - lastPause < PAUSE_EVERY_MS) return;
+    await new Promise(resolve => setTimeout(resolve));
+    lastPause = performance.now();
+}
 
 function once(video: HTMLVideoElement, event: 'loadedmetadata' | 'seeked', signal: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -98,7 +118,7 @@ function once(video: HTMLVideoElement, event: 'loadedmetadata' | 'seeked', signa
 }
 
 /** Passe par notre serveur : le navigateur interdit de lire les images d'un autre site. */
-async function openVideo(src: string, signal: AbortSignal, report: Report): Promise<HTMLVideoElement> {
+async function download(src: string, signal: AbortSignal, report: Report): Promise<Uint8Array<ArrayBuffer>> {
     const response = await fetch(`/api/download?${new URLSearchParams({ url: src })}`, { signal });
     const size = Number(response.headers.get('content-length'));
     if (!response.ok || !response.body || size > MAX_BYTES) {
@@ -114,12 +134,16 @@ async function openVideo(src: string, signal: AbortSignal, report: Report): Prom
         received += value.byteLength;
         if (size) report({ loaded: Math.min(1, received / size) });
     }
+    return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+
+async function openVideo(url: string, signal: AbortSignal, report: Report): Promise<HTMLVideoElement> {
     const video = document.createElement('video');
     video.muted = true;
     video.playsInline = true;
     video.preload = 'auto';
     const loaded = once(video, 'loadedmetadata', signal);
-    video.src = URL.createObjectURL(new Blob(parts, { type: 'video/mp4' }));
+    video.src = url;
     video.load();
     await loaded.catch(error => { close(video); throw error; });
     // Safari sur iPhone ne prépare les images qu'après un premier lancement.
@@ -130,34 +154,61 @@ async function openVideo(src: string, signal: AbortSignal, report: Report): Prom
 }
 
 function close(video: HTMLVideoElement) {
-    URL.revokeObjectURL(video.src);
     video.removeAttribute('src');
     video.load();
 }
 
-function createReader(video: HTMLVideoElement, signal: AbortSignal) {
+/** Réduit une image à une petite version en gris. */
+function createShrinker(videoWidth: number, videoHeight: number) {
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) throw new Error('Canvas indisponible');
     context.imageSmoothingQuality = 'high';
-    const ratio = video.videoWidth / video.videoHeight;
+    const ratio = videoWidth / videoHeight;
     const width = Math.min(W, H * ratio);
     const height = width / ratio;
 
-    return async (time: number): Promise<Float32Array> => {
-        signal.throwIfAborted();
-        const seeked = once(video, 'seeked', signal);
-        video.currentTime = time;
-        await seeked;
+    return (picture: Picture): Float32Array => {
         context.fillRect(0, 0, W, H);
-        context.drawImage(video, (W - width) / 2, (H - height) / 2, width, height);
+        context.drawImage(picture, (W - width) / 2, (H - height) / 2, width, height);
         const { data } = context.getImageData(0, 0, W, H);
         const gray = new Float32Array(SIZE);
         for (let i = 0; i < SIZE; i++) gray[i] = (data[4 * i]! * 0.3 + data[4 * i + 1]! * 0.59 + data[4 * i + 2]! * 0.11) / 255;
         return gray;
     };
+}
+
+function createReader(video: HTMLVideoElement, signal: AbortSignal) {
+    const shrink = createShrinker(video.videoWidth, video.videoHeight);
+    return async (time: number): Promise<Float32Array> => {
+        signal.throwIfAborted();
+        const seeked = once(video, 'seeked', signal);
+        video.currentTime = time;
+        await seeked;
+        return shrink(video);
+    };
+}
+
+const countOf = (duration: number) => Math.min(MAX_SAMPLES, Math.ceil((duration - FRAME / 2) / STEP));
+/** Une image montrée sur ce nombre : les dessiner toutes ralentirait la lecture. */
+const SHOWN_EVERY = 6;
+
+/** Toutes les images d'un coup ; null si le navigateur ne sait pas décoder cette vidéo. */
+async function decodeSamples(file: Uint8Array<ArrayBuffer>, signal: AbortSignal, report: Report): Promise<Pick<Samples, 'images' | 'between'> | null> {
+    const all: Float32Array[] = [];
+    let shrink: ((picture: Picture) => Float32Array) | undefined;
+    const complete = await decodeFrames(file, duration => {
+        const total = countOf(duration);
+        report({ loaded: 1, total });
+        return Array.from({ length: total * 2 }, (_, i) => FRAME / 2 + i * FRAME);
+    }, signal, (frame, index) => {
+        shrink ??= createShrinker(frame.displayWidth, frame.displayHeight);
+        all[index] = shrink(frame);
+        report({ read: (index + 1) >> 1 }, index % SHOWN_EVERY ? undefined : frame);
+    });
+    return complete ? { images: all.filter((_, i) => i % 2 === 0), between: all.filter((_, i) => i % 2 === 1) } : null;
 }
 
 async function readSamples(src: string, signal: AbortSignal, report: Report): Promise<Samples> {
@@ -166,29 +217,40 @@ async function readSamples(src: string, signal: AbortSignal, report: Report): Pr
         // Remis en dernier : une vidéo affichée ne doit pas être effacée.
         recent.delete(src);
         recent.set(src, known);
-        report({ loaded: 1, read: known.images.length, total: known.images.length }, known.video);
+        report({ loaded: 1, read: known.images.length, total: known.images.length });
         return known;
     }
-    const video = await openVideo(src, signal, report);
+    const file = await download(src, signal, report);
+    const url = URL.createObjectURL(new Blob([file], { type: 'video/mp4' }));
+    let video: HTMLVideoElement | undefined;
     try {
-        const read = createReader(video, signal);
-        const images: Float32Array[] = [];
-        const total = Math.min(MAX_SAMPLES, Math.ceil((video.duration - FRAME / 2) / STEP));
-        report({ loaded: 1, total });
-        while (images.length < total) {
-            images.push(await read(FRAME / 2 + images.length * STEP));
-            report({ read: images.length }, video);
+        let samples: Samples;
+        const decoded = await decodeSamples(file, signal, report);
+        if (decoded) {
+            samples = { url, ...decoded };
+        } else {
+            video = await openVideo(url, signal, report);
+            const read = createReader(video, signal);
+            const images: Float32Array[] = [];
+            const total = countOf(video.duration);
+            report({ loaded: 1, total, read: 0 });
+            while (images.length < total) {
+                images.push(await read(FRAME / 2 + images.length * STEP));
+                report({ read: images.length }, video);
+            }
+            samples = { url, images, video };
         }
-        const samples = { video, images };
         recent.set(src, samples);
         for (const [key, old] of recent) {
             if (recent.size <= MAX_RECENT) break;
             recent.delete(key);
-            close(old.video);
+            if (old.video) close(old.video);
+            URL.revokeObjectURL(old.url);
         }
         return samples;
     } catch (error) {
-        close(video);
+        if (video) close(video);
+        URL.revokeObjectURL(url);
         throw error;
     }
 }
@@ -275,7 +337,7 @@ function similarity(a: Float32Array, b: Float32Array): number {
 async function describeAll(images: Float32Array[], zoom: number, signal: AbortSignal): Promise<Float32Array[]> {
     const result: Float32Array[] = [];
     for (const image of images) {
-        if (result.length % 24 === 0) { await breathe(); signal.throwIfAborted(); }
+        if (result.length % 4 === 0) { await breathe(); signal.throwIfAborted(); }
         result.push(describe(zoomIn(image, zoom)));
     }
     return result;
@@ -331,12 +393,12 @@ export interface Match {
 export async function matchClips(srcA: string, srcB: string, signal: AbortSignal, onProgress: (progress: MatchProgress) => void): Promise<Match> {
     const { a, b } = await readBoth(srcA, srcB, signal, onProgress);
     const offset = await findOffset(a, b, signal, onProgress).catch(() => null);
-    return { offset, sources: [a.video.src, b.video.src] };
+    return { offset, sources: [a.url, b.url] };
 }
 
 async function readBoth(srcA: string, srcB: string, signal: AbortSignal, onProgress: (progress: MatchProgress) => void) {
     const sides: [SideProgress, SideProgress] = [{ loaded: 0, read: 0, total: 0, blocked: false }, { loaded: 0, read: 0, total: 0, blocked: false }];
-    const reportFor = (side: 0 | 1): Report => (change, video) => {
+    const reportFor = (side: 0 | 1): Report => (change, picture) => {
         Object.assign(sides[side], change);
         const [left, right] = sides;
         // Le total n'est connu qu'une fois les deux vidéos ouvertes.
@@ -345,7 +407,7 @@ async function readBoth(srcA: string, srcB: string, signal: AbortSignal, onProgr
         const reading = sides.reduce((sum, item) => sum + (item.total ? item.read / item.total : 0), 0) / 2;
         onProgress({
             percent: ((left.loaded + right.loaded) / 2) * LOADING + reading * READING,
-            read, total, side, ...(video && { video }), blocked: Boolean(left.blocked || right.blocked),
+            read, total, side, ...(picture && { picture }), blocked: Boolean(left.blocked || right.blocked),
         });
     };
     const [a, b] = await Promise.all([readSamples(srcA, signal, reportFor(0)), readSamples(srcB, signal, reportFor(1))]);
@@ -367,14 +429,20 @@ async function findOffset(a: Samples, b: Samples, signal: AbortSignal, onProgres
         const first = Math.max(0, -shift);
         const last = Math.min(featuresA.length, featuresB.length - shift) - 1;
         const picks = Math.min(24, last - first + 1);
-        const read = createReader(b.video, signal);
+        const read = b.video && createReader(b.video, signal);
+        const neighbours = async (index: number): Promise<[Float32Array, Float32Array] | null> => {
+            const [before, after] = [b.between?.[index - 1], b.between?.[index]];
+            if (before && after) return [before, after];
+            const time = FRAME / 2 + index * STEP;
+            if (!read || time - FRAME < 0 || time + FRAME >= b.video!.duration) return null;
+            return [await read(time - FRAME), await read(time + FRAME)];
+        };
         const totals = [0, 0, 0];
         for (let k = 0; k < picks; k++) {
             const i = first + Math.round(((last - first) * k) / Math.max(1, picks - 1));
-            const time = FRAME / 2 + (i + shift) * STEP;
-            if (time - FRAME < 0 || time + FRAME >= b.video.duration) continue;
-            const around = [await read(time - FRAME), b.images[i + shift]!, await read(time + FRAME)];
-            around.forEach((image, position) => { totals[position]! += similarity(featuresA[i]!, describe(zoomIn(image, zoom))); });
+            const sides = await neighbours(i + shift);
+            if (!sides) continue;
+            [sides[0], b.images[i + shift]!, sides[1]].forEach((image, position) => { totals[position]! += similarity(featuresA[i]!, describe(zoomIn(image, zoom))); });
         }
         return shift * STEP + (totals.indexOf(Math.max(...totals)) - 1) * (totals.some(Boolean) ? FRAME : 0);
     }

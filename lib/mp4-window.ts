@@ -85,8 +85,8 @@ export interface Mp4Window {
     build(media: Bytes): Bytes;
 }
 
-/** `file` doit contenir l'index complet (moov) ; `time` est l'instant voulu, en secondes. */
-export function findWindow(file: Bytes, time: number): Mp4Window | null {
+/** Où se trouve chaque image de la vidéo, et quand elle s'affiche. `file` doit contenir l'index complet (moov). */
+function readTrack(file: Bytes) {
     const view = viewOf(file);
     const moov = boxes(file, 0, file.byteLength).find(child => child.type === 'moov');
     if (!moov) return null;
@@ -145,13 +145,48 @@ export function findWindow(file: Bytes, time: number): Mp4Window | null {
     const movieScale = view.getUint32(movieHeader.body + (view.getUint8(movieHeader.body) ? 20 : 12));
     const edits = find(file, track, 'edts', 'elst');
     let origin = 0;
+    /** Délai écrit avant la première image. */
+    let delay = 0;
     if (edits) {
         const wide = view.getUint8(edits.body) === 1;
         for (let i = 0, at = edits.body + 8; i < view.getUint32(edits.body + 4); i++, at += wide ? 20 : 12) {
             const start = wide ? Number(view.getBigInt64(at + 8)) : view.getInt32(at + 4);
             if (start >= 0) { origin = start; break; }
+            delay += (wide ? Number(view.getBigUint64(at)) : view.getUint32(at)) / movieScale * mediaScale;
         }
     }
+    const keys = part(table, 'stss');
+    const isKey = keys ? new Set(Array.from({ length: view.getUint32(keys.body + 4) }, (_, i) => view.getUint32(keys.body + 8 + i * 4) - 1)) : null;
+    return { view, track, movieHeader, info, table, part, stsd, durations, count, shift, size, shownAt, offsets, mediaScale, movieScale, origin: origin - delay, isKey };
+}
+
+export interface VideoSample { offset: number; size: number; key: boolean; /** Moment d'affichage, en secondes. */ time: number }
+
+/** Images d'une vidéo H.264 dans l'ordre de décodage, pour les lire sans lecteur ; null pour un autre format. */
+export function videoSamples(file: Bytes): { config: VideoDecoderConfig; samples: VideoSample[]; duration: number } | null {
+    const found = readTrack(file);
+    if (!found) return null;
+    const { view, stsd, count, shownAt, offsets, size, durations, mediaScale, origin, isKey } = found;
+    const entry = boxes(file, stsd.body + 8, stsd.end)[0];
+    if (!entry || !/^avc[13]$/.test(entry.type)) return null;
+    const avcC = boxes(file, entry.body + 78, entry.end).find(child => child.type === 'avcC');
+    if (!avcC) return null;
+    const codec = `${entry.type}.${Array.from(file.subarray(avcC.body + 1, avcC.body + 4), byte => byte.toString(16).padStart(2, '0')).join('')}`;
+    const samples = Array.from({ length: count }, (_, i): VideoSample => ({
+        offset: offsets[i]!, size: size(i), key: !isKey || isKey.has(i), time: (shownAt(i) - origin) / mediaScale,
+    }));
+    return {
+        config: { codec, codedWidth: view.getUint16(entry.body + 24), codedHeight: view.getUint16(entry.body + 26), description: file.slice(avcC.body, avcC.end) },
+        samples,
+        duration: samples.reduce((end, { time }, i) => Math.max(end, time + (durations[i] ?? 0) / mediaScale), 0),
+    };
+}
+
+/** `time` est l'instant voulu, en secondes. */
+export function findWindow(file: Bytes, time: number): Mp4Window | null {
+    const found = readTrack(file);
+    if (!found) return null;
+    const { track, movieHeader, info, part, stsd, durations, count, shift, size, shownAt, offsets, mediaScale, movieScale, origin, isKey } = found;
     const wanted = time * mediaScale + origin;
 
     let target = 0;
@@ -159,14 +194,10 @@ export function findWindow(file: Bytes, time: number): Mp4Window | null {
         const at = shownAt(i);
         if (at <= wanted && (at > shownAt(target) || shownAt(target) > wanted)) target = i;
     }
-    const sync = part(table, 'stss');
     let key = target;
-    if (sync) {
+    if (isKey) {
         key = 0;
-        for (let i = 0; i < view.getUint32(sync.body + 4); i++) {
-            const index = view.getUint32(sync.body + 8 + i * 4) - 1;
-            if (index <= target && shownAt(index) <= shownAt(target)) key = index;
-        }
+        for (const index of isKey) if (index <= target && shownAt(index) <= shownAt(target)) key = index;
     }
 
     const samples = Array.from({ length: Math.min(count, target + TRAILING_SAMPLES + 1) - key }, (_, i) => key + i);
