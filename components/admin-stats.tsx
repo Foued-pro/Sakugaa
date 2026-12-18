@@ -42,6 +42,8 @@ const REASONS: [RegExp, string][] = [
     [/video unreadable/i, 'Sakugabooru n\'a pas donné la vidéo.'],
     [/video too heavy/i, 'Vidéo trop lourde à lire pour en tirer une image.'],
     [/invalid input media/i, 'Cloudflare n\'a pas réussi à lire le début de cette vidéo.'],
+    [/damaged router state \(browser/i, 'Navigation abîmée, envoyée par un navigateur : à regarder de près. La page a été envoyée quand même.'],
+    [/damaged router state/i, 'Navigation abîmée, envoyée par un programme et pas un navigateur. La page a été envoyée quand même.'],
     [/router state header/i, 'Navigation envoyée avec une information abîmée : peut-être un robot qui imite un navigateur.'],
     [/extraction refused/i, 'Cloudflare n\'a pas réussi à lire cette vidéo.'],
     [/moment not found/i, 'Instant demandé introuvable dans la vidéo.'],
@@ -273,7 +275,7 @@ export function AdminStats() {
                         </section>
                         <section className={card}>
                             <h3 className="text-sm font-bold text-foreground">Miniatures et autres incidents</h3>
-                            <p className="mt-1 text-xs text-muted-foreground">Sans gravité : la carte garde l&apos;image de Sakugabooru.</p>
+                            <p className="mt-1 text-xs text-muted-foreground">Sans gravité : la page marche, et une miniature ratée garde l&apos;image de Sakugabooru.</p>
                             {stats.notes.length === 0 && <p className="mt-3 text-sm text-muted-foreground">Rien à signaler.</p>}
                             <ul className="mt-3 space-y-4 text-sm empty:hidden">
                                 {stats.notes.map(row => (
@@ -285,6 +287,7 @@ export function AdminStats() {
                                         <p className="mt-0.5 text-xs text-muted-foreground break-words">
                                             {fmt(row.humans)} humains · dernière fois {moment.format(new Date(row.last))} · <code>{row.note}</code>
                                             {videoOf(row.path) && <> · <a href={videoOf(row.path)} target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">voir la vidéo</a></>}
+                                            {row.path && !row.path.startsWith('/api/') && <> · {row.path}</>}
                                         </p>
                                     </li>
                                 ))}

@@ -5,9 +5,9 @@
  */
 // @ts-expect-error : fichier créé par « opennextjs-cloudflare build », sans types.
 import next from './.open-next/worker.js';
-import { parseAndValidateFlightRouterState } from 'next/dist/server/app-render/parse-and-validate-flight-router-state';
 import { errorNote } from './lib/error-note';
 import { frameKey, frameResponse, frameStoreKey, frameTime, type FrameStore } from './lib/frame-key';
+import { damagedState, ROUTER_STATE } from './lib/router-state';
 import { accountResponse } from './server/accounts';
 import { checkAlerts, isInternal, logRequest, recordHit, type AnalyticsEnv } from './server/analytics';
 import { isReady } from './server/env';
@@ -28,8 +28,6 @@ const KEEP_SECONDS = 86_400;
 const REFRESH_LOCK_SECONDS = 60;
 const FRESH_UNTIL = 'X-Fresh-Until';
 const REFRESH = 'X-Sakugaa-Refresh';
-/** Position du visiteur dans le site, envoyée par Next pendant la navigation. */
-const ROUTER_STATE = 'next-router-state-tree';
 const PAGE_CACHE_CONTROL = 'private, no-cache, no-store, max-age=0, must-revalidate';
 
 const ADMIN_PAGE = '/admin';
@@ -91,23 +89,6 @@ async function refreshPage(key: string, request: Request, env: Env) {
     await response.arrayBuffer();
 }
 
-/**
- * Next répond 500 quand l'en-tête de position est abîmé. Sans lui, il envoie simplement la page entière.
- * Retiré avant Next, et pas après l'erreur : Next redirige selon ces en-têtes, et tournerait en rond.
- */
-function withValidState(request: Request): Request {
-    const state = request.headers.get(ROUTER_STATE);
-    if (state === null) return request;
-    try {
-        parseAndValidateFlightRouterState(state);
-        return request;
-    } catch {
-        const headers = new Headers(request.headers);
-        headers.delete(ROUTER_STATE);
-        return new Request(request, { headers });
-    }
-}
-
 async function servePage(request: Request, url: URL, version: string, env: Env, ctx: Context): Promise<Response> {
     const key = await pageKey(request, url, version);
     const hit = request.headers.has(REFRESH) && isInternal(request) ? undefined : await pageCache().match(key);
@@ -143,16 +124,25 @@ async function handle(request: Request, url: URL, env: Env, ctx: Context): Promi
     if (file) return (await cachedFrame(url, file, env, ctx)) ?? next.fetch(request, env, ctx);
 
     const isPage = !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/_next/') && !url.pathname.startsWith('/cdn-cgi/');
-    return isPage && env.VERSION?.id ? servePage(withValidState(request), url, env.VERSION.id, env, ctx) : next.fetch(request, env, ctx);
+    return isPage && env.VERSION?.id ? servePage(request, url, env.VERSION.id, env, ctx) : next.fetch(request, env, ctx);
 }
 
 const worker = {
     async fetch(request: Request, env: Env, ctx: Context): Promise<Response> {
         const url = new URL(request.url);
         if (url.pathname === '/api/hit') return recordHit(request, env);
+        // Next répond 500 quand cet en-tête est abîmé. Sans lui, il envoie simplement la page entière.
+        // Retiré avant Next, et pas après l'erreur : Next redirige selon ces en-têtes, et tournerait en rond.
+        const damage = damagedState(request.headers);
+        let asked = request;
+        if (damage) {
+            const headers = new Headers(request.headers);
+            headers.delete(ROUTER_STATE);
+            asked = new Request(request, { headers });
+        }
         let response: Response;
         try {
-            response = await handle(request, url, env, ctx);
+            response = await handle(asked, url, env, ctx);
         } catch (error) {
             ctx.waitUntil(logRequest(env, request, url, 500, error instanceof Error ? error.message : 'exception'));
             throw error;
@@ -162,7 +152,9 @@ const worker = {
             response = new Response(response.body, response);
             response.headers.delete(NOTE);
         }
-        const reason = note ?? (response.status >= 500 ? errorNote(ctx) : '');
+        // Next redirige d'abord ces demandes : seule la réponse finale est notée, pour ne pas compter double.
+        const damaged = response.status >= 300 && response.status < 400 ? '' : damage;
+        const reason = note ?? ((response.status >= 500 && errorNote(ctx)) || damaged);
         ctx.waitUntil(logRequest(env, request, url, response.status, reason));
         return response;
     },
