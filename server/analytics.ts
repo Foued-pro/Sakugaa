@@ -15,17 +15,18 @@
  *   blob8   titre de la page
  *   blob9   ville (pages vues)
  *   blob10  appareil : mobile, tablet ou desktop (pages vues)
+ *   blob11  navigateur, blob12 système, blob13 langue (pages vues)
  *   double1 code de réponse (requêtes)
  * Pour une requête (« req »), les blobs 6 à 9 disent plutôt qui appelle, pour reconnaître un robot caché :
  *   blob6   version HTTP, blob7 réseau (opérateur ou hébergeur), blob8 navigateur annoncé, blob9 version du site
  *
- * Le déroulé des visites est à part, dans la base (voir visits.ts).
+ * Les visites sont à part, dans la base (voir visits.ts).
  */
-import { rising, searched, watched, type Rising, type Searched, type ViewRow, type Watched } from './audience';
+import { cityList, rising, searched, watched, type Rising, type Searched, type ViewRow, type Watched } from './audience';
 import { rateLimitKey } from '../lib/rate-limit';
 import { allowed, isReady, siteOrigin, type AccountEnv } from './env';
 import { currentUser } from './session';
-import { collectVisits, KEEP_DAYS, prepareTables, recordStep, type VisitStats } from './visits';
+import { collectVisits, countActive, KEEP_DAYS, prepareTables, recordStep, type VisitStats } from './visits';
 
 export interface AnalyticsDataset {
     writeDataPoint(point: { indexes?: string[]; blobs?: string[]; doubles?: number[] }): void;
@@ -90,13 +91,30 @@ function deviceOf(request: Request): string {
     return /mobi|iphone|ipod/i.test(agent) ? 'mobile' : 'desktop';
 }
 
+/** Seulement le nom : la version exacte n'apprend rien, et distinguerait trop les gens. */
+function browserOf(request: Request): string {
+    const agent = request.headers.get('user-agent') ?? '';
+    const names: [RegExp, string][] = [[/edg(a|ios)?\//i, 'Edge'], [/opr\/|opera/i, 'Opera'], [/samsungbrowser/i, 'Samsung Internet'], [/firefox|fxios/i, 'Firefox'], [/chrome|crios/i, 'Chrome'], [/safari/i, 'Safari']];
+    return names.find(([pattern]) => pattern.test(agent))?.[1] ?? 'Autre';
+}
+
+function systemOf(request: Request): string {
+    const agent = request.headers.get('user-agent') ?? '';
+    const names: [RegExp, string][] = [[/iphone|ipad|ipod/i, 'iOS'], [/android/i, 'Android'], [/windows/i, 'Windows'], [/mac os/i, 'macOS'], [/cros/i, 'ChromeOS'], [/linux/i, 'Linux']];
+    return names.find(([pattern]) => pattern.test(agent))?.[1] ?? 'Autre';
+}
+
+/** « fr-FR,fr;q=0.9 » → « fr ». */
+const languageOf = (request: Request) => /^[a-z]{2,3}(?=[-,;]|$)/i.exec(request.headers.get('accept-language') ?? '')?.[0].toLowerCase() ?? '';
+
 /**
- * D'où vient le visiteur. « utm_source » passe en premier : ChatGPT l'ajoute à ses liens,
- * alors que le navigateur ne transmet pas toujours le site précédent.
+ * D'où vient le visiteur : seulement le nom du site. « utm_source » passe en premier quand c'est un nom de site :
+ * ChatGPT l'ajoute à ses liens, alors que le navigateur ne transmet pas toujours le site précédent.
+ * Les autres étiquettes de campagne sont ignorées.
  */
 function sourceOf(address: URL, ref: unknown): string {
     const tagged = address.searchParams.get('utm_source')?.trim().toLowerCase().replace(/^www\./, '');
-    if (tagged && /^[a-z0-9._-]{1,100}$/.test(tagged)) return tagged;
+    if (tagged && /^[a-z0-9-]{1,60}(\.[a-z0-9-]{1,30})+$/.test(tagged)) return tagged;
     if (typeof ref !== 'string' || !ref) return 'direct';
     try {
         const host = new URL(ref).hostname.replace(/^www\./, '');
@@ -188,7 +206,7 @@ export async function recordHit(request: Request, env: AnalyticsEnv): Promise<Re
     const title = typeof body.title === 'string' ? cut(body.title.replace(/\s*\|\s*Sakugaa$/, ''), 150) : '';
     env.ANALYTICS.writeDataPoint({
         indexes: [event ? 'event' : 'view'],
-        blobs: [event ?? 'view', path, event ? detail : searchOf(address), country(request), botLabel(request), person, source, title, ...(event ? [] : [city(request), deviceOf(request)])],
+        blobs: [event ?? 'view', path, event ? detail : searchOf(address), country(request), botLabel(request), person, source, title, ...(event ? [] : [city(request), deviceOf(request), browserOf(request), systemOf(request), languageOf(request)])],
         doubles: [0],
     });
     if (!event || !QUIET.has(event)) await saveStep(env, request, { visitor: person, kind: event ?? 'view', path, detail: event ? detail : searchOf(address), title, seconds: 0, source });
@@ -251,6 +269,7 @@ async function outcomes(env: AnalyticsEnv, from: Date): Promise<{ date: string; 
 }
 
 const n = (value: unknown) => Number(value) || 0;
+const shares = (rows: Row[]): Share[] => rows.map(row => ({ name: String(row.name), count: n(row.n) }));
 /** Coupures faites par Cloudflare : le site ne peut pas les noter lui-même. */
 const CUT = new Set(['exceededResources', 'exceededCpu', 'exceededMemory', 'loadShed']);
 
@@ -286,6 +305,8 @@ async function settle<T>(task: Promise<T>, fallback: T, problems: string[], labe
     }
 }
 
+export interface Share { name: string; count: number }
+
 export interface Stats {
     /** Vrai sur 24 heures : « daily » contient alors des heures. */
     hourly: boolean;
@@ -294,6 +315,8 @@ export interface Stats {
     /** Mise en ligne de la version actuelle, en ISO ; vide si inconnue. */
     deployedAt: string;
     visits: VisitStats | null;
+    /** Personnes sur le site dans la dernière demi-heure ; absent des anciens résumés. */
+    active?: number;
     totals: { visitors: number; views: number; humanRequests: number; botRequests: number; humanErrors: number; botErrors: number; searches: number; compares: number; emptySearches: number; contacts: number; accounts: number; comments: number; favorites: number; totalAccounts: number };
     daily: { day: string; visitors: number; views: number; humans: number; bots: number; humanErrors: number; botErrors: number; cut: number; accounts: number; comments: number; favorites: number }[];
     pages: (Omit<Watched, 'people'> & { people?: number })[];
@@ -310,6 +333,9 @@ export interface Stats {
     countries: { country: string; count: number }[];
     cities: { city: string; country: string; count: number }[];
     devices: { device: string; count: number }[];
+    browsers?: Share[];
+    systems?: Share[];
+    languages?: Share[];
     bots: { name: string; count: number }[];
     /** « last » : quart d'heure de la dernière fois, en ISO. « recent » : combien de fois depuis que c'est « en cours » (voir currentSince), chez les humains. */
     errors: { status: number; kind: string; path: string; note: string; humans: number; bots: number; last: string; recent: number }[];
@@ -337,13 +363,14 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
     const current = currentSince(env);
     const configured = Boolean(env.CF_ANALYTICS_TOKEN && env.CF_ACCOUNT_ID);
     const q = (label: string, query: string) => configured ? settle(sql(env, query), [], problems, label) : Promise.resolve([] as Row[]);
+    const perView = (label: string, column: string) => q(label, `SELECT ${column} AS name, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${column} != '' AND ${period} GROUP BY name ORDER BY n DESC LIMIT 10`);
     const db = env.DB!;
     const perDay = (table: string, column: string) => settle(
         db.prepare(`SELECT strftime('${hourly ? '%Y-%m-%dT%H' : '%Y-%m-%d'}', ${column}, 'unixepoch') AS day, count(*) AS n FROM ${table} WHERE ${column} >= ? GROUP BY day`).bind(since).all<{ day: string; n: number }>().then(r => r.results),
         [], problems, table,
     );
 
-    const [requests, visitors, views, earlier, origins, events, empty, typed, referrers, countries, cities, devices, errors, notes, users, comments, favorites, totalAccounts, cloud, members, visits] = await Promise.all([
+    const [requests, visitors, views, earlier, origins, events, empty, typed, referrers, countries, cities, devices, browsers, systems, languages, errors, notes, users, comments, favorites, totalAccounts, cloud, members, visits, active] = await Promise.all([
         q('requêtes', `SELECT ${day} AS day, blob5 AS bot, double1 >= 500 AS failed, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND ${period} GROUP BY day, bot, failed`),
         q('visiteurs', `SELECT ${day} AS day, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY day, visitor LIMIT 50000`),
         q('pages', `SELECT blob2 AS path, blob8 AS title, blob3 AS query, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY path, title, query, visitor ORDER BY n DESC LIMIT ${MAX_VIEWS}`),
@@ -354,8 +381,11 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         q('textes tapés', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'search' AND blob5 = '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 300`),
         q('provenances', `SELECT blob7 AS host, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob7 != '' AND ${period} GROUP BY host ORDER BY n DESC LIMIT 10`),
         q('pays', `SELECT blob4 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY country ORDER BY n DESC LIMIT 10`),
-        q('villes', `SELECT blob9 AS city, blob4 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob9 != '' AND ${period} GROUP BY city, country ORDER BY n DESC LIMIT 10`),
+        q('villes', `SELECT blob9 AS city, blob4 AS country, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob9 != '' AND ${period} GROUP BY city, country, visitor ORDER BY n DESC LIMIT ${MAX_VIEWS}`),
         q('appareils', `SELECT blob10 AS device, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob10 != '' AND ${period} GROUP BY device ORDER BY n DESC`),
+        perView('navigateurs', 'blob11'),
+        perView('systèmes', 'blob12'),
+        perView('langues', 'blob13'),
         q('erreurs', `SELECT double1 AS status, blob1 AS kind, blob2 AS path, blob3 AS note, blob5 AS bot, ${quarter} AS slot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND double1 >= 500 AND ${period} GROUP BY status, kind, path, note, bot, slot ORDER BY slot DESC LIMIT 2000`),
         q('notes', `SELECT blob3 AS note, blob2 AS path, blob5 AS bot, ${quarter} AS slot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND blob3 != '' AND double1 < 500 AND ${period} GROUP BY note, path, bot, slot ORDER BY slot DESC LIMIT 5000`),
         perDay('users', 'created_at'),
@@ -366,6 +396,7 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         configured ? settle(outcomes(env, new Date(since * 1000)), null, problems, 'Cloudflare') : Promise.resolve(null),
         settle(db.prepare('SELECT name, created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 20').all<Stats['members'][number]>().then(r => r.results), [], problems, 'pseudos'),
         settle<VisitStats | null>(collectVisits(db, since), null, problems, 'visites'),
+        settle(countActive(db), 0, problems, 'en ce moment'),
     ]);
 
     const list = slotsBack(hourly ? 24 : days, hourly);
@@ -437,6 +468,7 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         problems,
         deployedAt: env.VERSION?.timestamp ?? '',
         visits,
+        active,
         totals: {
             visitors: people.size, views: sum('views'), humanRequests: sum('humans'), botRequests: sum('bots'),
             humanErrors: sum('humanErrors'), botErrors: sum('botErrors'),
@@ -456,8 +488,11 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         typed: typed.map(row => ({ query: String(row.query), count: n(row.n) })),
         referrers: referrers.map(row => ({ host: String(row.host), count: n(row.n) })),
         countries: countries.map(row => ({ country: String(row.country) || '?', count: n(row.n) })),
-        cities: cities.map(row => ({ city: String(row.city), country: String(row.country), count: n(row.n) })),
+        cities: cityList(cities.map(row => ({ city: String(row.city), country: String(row.country), visitor: String(row.visitor), n: n(row.n) })), 10),
         devices: devices.map(row => ({ device: String(row.device), count: n(row.n) })),
+        browsers: shares(browsers),
+        systems: shares(systems),
+        languages: shares(languages),
         bots: [...bots].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 15),
         errors: [...grouped.values()].sort((a, b) => b.recent - a.recent || b.humans - a.humans || b.bots - a.bots).slice(0, 30),
         notes: [...noteMap.values()].sort((a, b) => b.humans + b.bots - a.humans - a.bots).slice(0, 15),
@@ -503,9 +538,7 @@ export async function saveSnapshot(env: AnalyticsEnv): Promise<void> {
         settle(outcomes(env, new Date(Date.now() - HOUR * 1000)), [], problems, 'Cloudflare'),
         at % HOUR === 0 ? settle<Stats | null>(collectStats(env, 1), null, problems, '24 heures') : null,
     ]);
-    // Le déroulé des visites n'est gardé que 30 jours : seuls ses totaux vont dans le résumé.
-    if (day?.visits) day.visits.recent = [];
-    // Ni les pseudos : un compte supprimé doit disparaître tout de suite.
+    // Sans les pseudos : un compte supprimé doit disparaître tout de suite.
     if (day) day.members = [];
     // Une copie par heure : seulement le haut des listes.
     if (day) Object.assign(day, { searches: day.searches.slice(0, 60), empty: day.empty.slice(0, 60), typed: day.typed?.slice(0, 100), clips: day.clips?.slice(0, 30) });

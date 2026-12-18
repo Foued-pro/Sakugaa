@@ -4,7 +4,6 @@ import { DM_Sans } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
-import { AnalyticsConsent } from "@/components/analytics-consent";
 import { PageViews } from "@/components/page-views";
 import { Suspense } from "react";
 
@@ -60,7 +59,6 @@ export default function RootLayout({
         <Navbar />
         {children}
         <Footer />
-        <AnalyticsConsent />
         <Suspense fallback={null}><PageViews /></Suspense>
         </body>
         </html>

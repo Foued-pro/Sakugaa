@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { AdminVisits } from "@/components/admin-visits";
 import { GoogleButton } from "@/components/google-button";
 import { api, errorCode, useAccount } from "@/lib/account";
-import type { Stats } from "@/server/analytics";
+import type { Stats, Share } from "@/server/analytics";
+import type { PageCount } from "@/server/visits";
 
 /* Couleurs validées sur la surface des cartes (outil de palette : contraste et daltonisme). */
 const HUMAN = '#338ced';
@@ -171,6 +172,10 @@ function Tile({ label, value, note, tone }: { label: string; value: number; note
 const SHORT_LIST = 15;
 const people = (count: number) => `${fmt(count)} ${count > 1 ? 'personnes' : 'personne'}`;
 
+const pageRows = (rows: PageCount[] = []) => rows.map(row => ({ key: row.path + row.title, label: <Link href={row.path} className="hover:underline">{row.path === '/' ? 'Accueil' : row.title || row.path}</Link>, value: row.visits }));
+const shareRows = (rows: Share[] = []) => rows.map(row => ({ key: row.name, label: row.name, value: row.count }));
+const languages = new Intl.DisplayNames('fr', { type: 'language', fallback: 'code' });
+
 function Ranking({ title, rows, empty }: { title: string; rows: { label: React.ReactNode; value: number; key: string; text?: string }[]; empty: string }) {
     const [all, setAll] = useState(false);
     const max = Math.max(1, ...rows.map(row => row.value));
@@ -320,6 +325,7 @@ export function AdminStats() {
                         {value === 1 ? '24 heures' : `${value} jours`}
                     </button>
                 ))}
+                {stats?.active !== undefined && <span className="ml-2 text-sm text-muted-foreground"><strong className="text-foreground tabular-nums">{stats.active}</strong> {stats.active > 1 ? 'personnes' : 'personne'} sur le site depuis 30 minutes</span>}
                 {!stats && !problem && <span className="ml-2 text-sm text-muted-foreground">Chargement…</span>}
             </div>
 
@@ -412,14 +418,22 @@ export function AdminStats() {
                             rows={(stats.typed ?? []).map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
                         <Ranking title="Recherches sans résultat" empty="Aucune."
                             rows={stats.empty.map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
+                        <Ranking title="Recherches qui ne mènent à aucun clip" empty="Aucune."
+                            rows={(stats.visits?.searches.ignored ?? []).map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
+                        <Ranking title="Première page des visites" empty="Pas encore de données." rows={pageRows(stats.visits?.landings)} />
+                        <Ranking title="Dernière page des visites" empty="Pas encore de données." rows={pageRows(stats.visits?.endings)} />
                         <Ranking title="D'où viennent les visiteurs (arrivées)" empty="Pas encore de données."
                             rows={stats.referrers.map(row => ({ key: row.host, label: SOURCES[row.host] ?? row.host, value: row.count }))} />
                         <Ranking title="Pays (pages vues)" empty="Pas encore de données."
                             rows={stats.countries.map(row => ({ key: row.country, label: row.country, value: row.count }))} />
                         <Ranking title="Villes (pages vues)" empty="Pas encore de données."
-                            rows={stats.cities.map(row => ({ key: `${row.city}|${row.country}`, label: `${row.city} (${row.country || '?'})`, value: row.count }))} />
+                            rows={stats.cities.map(row => ({ key: `${row.city}|${row.country}`, label: row.country ? `${row.city} (${row.country})` : row.city, value: row.count }))} />
                         <Ranking title="Appareils (pages vues)" empty="Pas encore de données."
                             rows={stats.devices.map(row => ({ key: row.device, label: DEVICES[row.device] ?? row.device, value: row.count }))} />
+                        <Ranking title="Navigateurs (pages vues)" empty="Pas encore de données." rows={shareRows(stats.browsers)} />
+                        <Ranking title="Systèmes (pages vues)" empty="Pas encore de données." rows={shareRows(stats.systems)} />
+                        <Ranking title="Langues des navigateurs (pages vues)" empty="Pas encore de données."
+                            rows={shareRows(stats.languages).map(row => ({ ...row, label: languages.of(row.key) ?? row.key }))} />
                         <section className={card}>
                             <h3 className="text-sm font-bold text-foreground">Derniers comptes créés</h3>
                             {stats.members.length === 0 && <p className="mt-3 text-sm text-muted-foreground">Aucun compte.</p>}

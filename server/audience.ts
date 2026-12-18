@@ -31,6 +31,25 @@ export const watched = (rows: ViewRow[], limit: number, only = ''): Watched[] =>
 export const searched = (rows: ViewRow[], limit: number): Searched[] =>
     group(rows, row => row.query).slice(0, limit).map(([query, { people, views }]) => ({ query, people: people.size, count: views }));
 
+/** En dessous, une ville pourrait désigner quelqu'un : elle rejoint les autres. */
+const MIN_PEOPLE = 3;
+export interface CityRow { city: string; country: string; visitor: string; n: number }
+
+export function cityList(rows: CityRow[], limit: number): { city: string; country: string; count: number }[] {
+    const cities = new Map<string, { city: string; country: string; count: number; people: Set<string> }>();
+    for (const { city, country, visitor, n } of rows) {
+        const key = `${city}|${country}`;
+        const entry = cities.get(key) ?? { city, country, count: 0, people: new Set<string>() };
+        entry.count += n;
+        entry.people.add(visitor);
+        cities.set(key, entry);
+    }
+    const all = [...cities.values()].sort((a, b) => b.count - a.count);
+    const shown = all.filter(row => row.people.size >= MIN_PEOPLE).slice(0, limit).map(({ city, country, count }) => ({ city, country, count }));
+    const others = all.reduce((sum, row) => sum + row.count, 0) - shown.reduce((sum, row) => sum + row.count, 0);
+    return others ? [...shown, { city: 'Autres villes', country: '', count: others }] : shown;
+}
+
 /** Anime, animateur ou technique d'une page : la recherche, ou la page elle-même (« /anime/black-clover »). */
 function subject({ path, query }: ViewRow): string {
     const page = /^\/(?:anime|artists)\/([^/]+)$/.exec(path)?.[1];

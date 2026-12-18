@@ -1,18 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import type { Step, Visit, VisitStats } from "@/server/visits";
+import type { VisitStats } from "@/server/visits";
 
 const card = "rounded-2xl border border-border bg-card p-5 md:p-6";
-const moment = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const DEVICES: Record<string, string> = { mobile: 'mobile', tablet: 'tablette', desktop: 'ordinateur' };
-const ACTIONS: Record<string, string> = { compare: 'Comparaison ouverte', favorite: 'Ajout aux favoris', share: 'Partage', download: 'Téléchargement', empty: 'Recherche sans résultat', error: 'Erreur affichée', slider: 'Image dessin / final glissée sur l\'accueil' };
-const VERDICTS: Record<Visit['verdict'], { label: string; style: string }> = {
-    interested: { label: 'Intéressée', style: 'text-emerald-300 border-emerald-400/30 bg-emerald-500/10' },
-    short: { label: 'Courte', style: 'text-foreground border-border bg-surface-muted' },
-    left: { label: 'Repartie aussitôt', style: 'text-amber-300 border-amber-400/30 bg-amber-500/10' },
-};
-
 export const duration = (seconds: number | null) => seconds === null ? 'inconnue'
     : seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')}`;
 const share = (part: number, total: number) => total ? `${Math.round((part / total) * 100)} %` : '0 %';
@@ -27,38 +17,8 @@ function Figure({ label, value, note }: { label: string; value: string; note: st
     );
 }
 
-const stepLabel = (step: Step) => step.kind === 'search' ? `A tapé « ${step.detail.replace(/_/g, ' ')} »`
-    : step.kind !== 'view' ? ACTIONS[step.kind] ?? step.kind
-    : step.path === '/animations' && step.detail ? `Recherche « ${step.detail.replace(/_/g, ' ')} »` : step.path === '/' ? 'Accueil' : step.title || step.path;
-
-function VisitRow({ visit }: { visit: Visit }) {
-    const verdict = VERDICTS[visit.verdict];
-    return (
-        <li className="border-t border-border">
-            <details>
-                <summary className="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 py-3 text-sm">
-                    <span className="w-28 shrink-0 tabular-nums text-muted-foreground">{moment.format(new Date(visit.start * 1000))}</span>
-                    <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${verdict.style}`}>{verdict.label}</span>
-                    <span className="tabular-nums text-foreground">{duration(visit.seconds)}</span>
-                    <span className="text-muted-foreground">{visit.pages} {visit.pages > 1 ? 'pages' : 'page'} · {visit.country || '?'} · {DEVICES[visit.device] ?? visit.device}{visit.source && visit.source !== 'direct' ? ` · ${visit.source}` : ''}</span>
-                    {visit.leftAfter && <span className="text-rose-400">{visit.leftAfter === 'error' ? 'Partie après une erreur' : 'Partie après une recherche vide'}</span>}
-                </summary>
-                <ol className="mb-4 space-y-1.5 border-l border-border pl-4 text-sm">
-                    {visit.steps.map((step, i) => (
-                        <li key={i} className="flex justify-between gap-3">
-                            <span className={`min-w-0 break-words ${step.kind === 'view' ? 'text-foreground' : step.kind === 'error' || step.kind === 'empty' ? 'text-rose-400' : 'text-emerald-300'}`}>{stepLabel(step)}</span>
-                            {step.kind === 'view' && <span className="shrink-0 tabular-nums text-muted-foreground">{step.seconds ? duration(step.seconds) : '–'}</span>}
-                        </li>
-                    ))}
-                </ol>
-            </details>
-        </li>
-    );
-}
-
-/** Est-ce que le site plaît ? Durée, pages, actions et déroulé des visites. */
+/** Est-ce que le site plaît ? Durée, pages et actions, toujours en total. */
 export function AdminVisits({ visits }: { visits: VisitStats }) {
-    const [all, setAll] = useState(false);
     const v = visits;
     return (
         <section className={card}>
@@ -74,6 +34,7 @@ export function AdminVisits({ visits }: { visits: VisitStats }) {
                         <Figure label="Accueil seulement" value={share(v.home.onlyHome, v.home.arrivals)} note={`${v.home.onlyHome} sur ${v.home.arrivals} arrivées sur l'accueil`} />
                         <Figure label="Partis après une erreur" value={String(v.errors.left)} note={`Sur ${v.errors.visits} ${v.errors.visits > 1 ? 'visites' : 'visite'} avec une erreur`} />
                         <Figure label="Partis après une recherche vide" value={String(v.empty.left)} note={`Sur ${v.empty.visits} ${v.empty.visits > 1 ? 'visites' : 'visite'} avec une recherche vide`} />
+                        {v.searches && <Figure label="Recherches qui mènent à un clip" value={share(v.searches.opened, v.searches.total)} note={`${v.searches.opened} sur ${v.searches.total}`} />}
                         <Figure label="Visites avec une action" value={String(v.acted)} note={v.actions.map(action => `${({ compare: 'comparaison', favorite: 'favori', share: 'partage', download: 'téléchargement' } as Record<string, string>)[action.kind]} ${action.visits}`).join(', ')} />
                     </div>
 
@@ -95,9 +56,6 @@ export function AdminVisits({ visits }: { visits: VisitStats }) {
                         </table>
                     </div>
 
-                    <h3 className="mt-7 mb-3 text-sm font-bold text-foreground">Dernières visites</h3>
-                    <ul>{v.recent.slice(0, all ? undefined : 10).map((visit, i) => <VisitRow key={`${visit.start}-${i}`} visit={visit} />)}</ul>
-                    {!all && v.recent.length > 10 && <button type="button" onClick={() => setAll(true)} className="btn-smooth mt-3 rounded-full border border-border px-4 py-1.5 text-sm text-muted-foreground hover:text-foreground">Voir les {v.recent.length} dernières</button>}
                 </>
             )}
         </section>

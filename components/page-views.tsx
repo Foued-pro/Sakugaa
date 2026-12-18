@@ -2,12 +2,14 @@
 
 import { useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { forgetGoogleAnalytics } from "@/lib/counting";
 import { track, trackTime } from "@/lib/track";
 
 /** Compte une page vue à chaque changement d'adresse. */
 export function PageViews() {
     const pathname = usePathname();
     const search = useSearchParams().toString();
+    useEffect(forgetGoogleAnalytics, []);
     useEffect(() => {
         // Le titre est mis à jour juste après la navigation.
         const timer = setTimeout(() => track(), 300);
