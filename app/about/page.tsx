@@ -49,6 +49,10 @@ export default function AboutPage() {
                             on <a href="https://www.tiktok.com/@sakugaa" target="_blank" rel="noopener noreferrer" className={link}>TikTok</a>.
                             The code is on <a href="https://github.com/foufouadi/sakugaa" target="_blank" rel="noopener noreferrer" className={link}>GitHub</a>.
                         </p>
+                        <p>
+                            I&apos;m a student and I pay for the server myself. If you like the site and want to help, you
+                            can <a href="https://ko-fi.com/foufouadi" target="_blank" rel="noopener noreferrer" className={link}>buy me a coffee on Ko-fi</a>.
+                        </p>
                         <p className="text-base font-semibold text-foreground">Foued</p>
                     </div>
 

@@ -10,13 +10,17 @@ export const metadata: Metadata = {
 
 export default function LegalNoticePage() {
     return (
-        <LegalPage title="Legal Notice" updated="December 17, 2026">
+        <LegalPage title="Legal Notice" updated="December 18, 2026">
             <LegalSection title="Publisher">
                 <p>
                     Sakugaa is an independent, non-commercial personal project published by Foued Attar, who is also its
                     publication director (personal contact details are filed with the host in accordance with French LCEN
                     Article 6-III-2). You can reach us through the{" "}
                     <Link href="/contact" className={legalLink}>contact form</Link>.
+                </p>
+                <p>
+                    Donations on Ko-fi are optional and help pay for hosting. They don&apos;t give access to anything more on
+                    the site.
                 </p>
             </LegalSection>
 
