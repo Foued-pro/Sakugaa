@@ -141,7 +141,7 @@ async function visitor(env: AnalyticsEnv, request: Request): Promise<string> {
     return [...new Uint8Array(mac, 0, 8)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-const EVENTS = new Set(['compare', 'empty', 'favorite', 'share', 'download', 'error']);
+const EVENTS = new Set(['compare', 'empty', 'favorite', 'share', 'download', 'error', 'search']);
 /** Au-delà, la page est sans doute restée ouverte sans personne devant. */
 const MAX_SECONDS = 1_800;
 const SEARCH_PARAMS = ['search', 'tags'];
@@ -292,6 +292,8 @@ export interface Stats {
     pages: { path: string; title: string; views: number }[];
     searches: { query: string; count: number }[];
     empty: { query: string; count: number }[];
+    /** Texte tapé et étiquettes trouvées ; absent des anciens résumés. */
+    typed?: { query: string; count: number }[];
     referrers: { host: string; count: number }[];
     countries: { country: string; count: number }[];
     cities: { city: string; country: string; count: number }[];
@@ -325,13 +327,14 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         [], problems, table,
     );
 
-    const [requests, visitors, pages, searches, events, empty, referrers, countries, cities, devices, errors, notes, users, comments, favorites, totalAccounts, cloud, members, visits] = await Promise.all([
+    const [requests, visitors, pages, searches, events, empty, typed, referrers, countries, cities, devices, errors, notes, users, comments, favorites, totalAccounts, cloud, members, visits] = await Promise.all([
         q('requêtes', `SELECT ${day} AS day, blob5 AS bot, double1 >= 500 AS failed, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND ${period} GROUP BY day, bot, failed`),
         q('visiteurs', `SELECT ${day} AS day, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY day, visitor LIMIT 50000`),
         q('pages', `SELECT blob2 AS path, blob8 AS title, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY path, title ORDER BY n DESC LIMIT 15`),
         q('recherches', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob3 != '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 200`),
         q('événements', `SELECT blob1 AS name, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob5 = '' AND ${period} GROUP BY name`),
         q('sans résultat', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'empty' AND blob5 = '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 15`),
+        q('textes tapés', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'search' AND blob5 = '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 40`),
         q('provenances', `SELECT blob7 AS host, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob7 != '' AND ${period} GROUP BY host ORDER BY n DESC LIMIT 10`),
         q('pays', `SELECT blob4 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY country ORDER BY n DESC LIMIT 10`),
         q('villes', `SELECT blob9 AS city, blob4 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob9 != '' AND ${period} GROUP BY city, country ORDER BY n DESC LIMIT 10`),
@@ -424,6 +427,7 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         pages: pages.map(row => ({ path: String(row.path), title: String(row.title), views: n(row.n) })),
         searches: searches.slice(0, 15).map(row => ({ query: String(row.query), count: n(row.n) })),
         empty: empty.map(row => ({ query: String(row.query), count: n(row.n) })),
+        typed: typed.map(row => ({ query: String(row.query), count: n(row.n) })),
         referrers: referrers.map(row => ({ host: String(row.host), count: n(row.n) })),
         countries: countries.map(row => ({ country: String(row.country) || '?', count: n(row.n) })),
         cities: cities.map(row => ({ city: String(row.city), country: String(row.country), count: n(row.n) })),

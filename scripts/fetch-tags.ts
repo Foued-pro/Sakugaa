@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { nameKey } from '../lib/name-key';
 
 interface SourceTag { id: number; name: string; count: number; type: number }
 interface SourceAlias { name: string; alias_id: number; pending: boolean }
@@ -13,6 +14,9 @@ const NAMED_FROM = 20;
 const NAME_LENGTH = 40;
 /** Écrits par scripts/anime-names.ts. */
 const NAMES = JSON.parse(fs.readFileSync('data/anime-names.json', 'utf8')) as Record<string, string[]>;
+/** Abréviations ajoutées à la main : elles passent avant les autres noms. */
+const EXTRA = JSON.parse(fs.readFileSync('data/anime-names-extra.json', 'utf8')) as Record<string, string[]>;
+const EXTRA_KEYS = new Set(Object.values(EXTRA).flat().map(nameKey));
 const HIDDEN = new Set(JSON.parse(fs.readFileSync('data/hidden-anime.json', 'utf8')) as string[]);
 const ALIAS_PAGES = 60;
 /** Les étiquettes générales qui annoncent au plus ce nombre de clips sont recomptées. */
@@ -33,8 +37,8 @@ async function main() {
     fs.writeFileSync(ARTISTS, JSON.stringify(artists.map(t => [t.name, t.count])));
     const anime = data.filter(t => t.type === ANIME_TYPE && t.count > 0);
     fs.writeFileSync(ANIME, JSON.stringify(anime.map(t => [t.name, t.count])));
-    const names = anime.filter(t => t.count >= NAMED_FROM)
-        .map(t => [t.name, (NAMES[t.name] ?? []).filter(name => name.length <= NAME_LENGTH)] as const)
+    const names = anime.filter(t => t.count >= NAMED_FROM || EXTRA[t.name])
+        .map(t => [t.name, [...(EXTRA[t.name] ?? []), ...(NAMES[t.name] ?? []).filter(name => name.length <= NAME_LENGTH && !EXTRA_KEYS.has(nameKey(name)))]] as const)
         .filter(([, list]) => list.length > 0);
     fs.writeFileSync(ANIME_NAMES, JSON.stringify(Object.fromEntries(names)));
     console.log(`✓ ${data.length} tags, ${artists.length} artists and ${anime.length} anime written`);

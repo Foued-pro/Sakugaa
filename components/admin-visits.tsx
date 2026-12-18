@@ -27,7 +27,8 @@ function Figure({ label, value, note }: { label: string; value: string; note: st
     );
 }
 
-const stepLabel = (step: Step) => step.kind !== 'view' ? ACTIONS[step.kind] ?? step.kind
+const stepLabel = (step: Step) => step.kind === 'search' ? `A tapé « ${step.detail.replace(/_/g, ' ')} »`
+    : step.kind !== 'view' ? ACTIONS[step.kind] ?? step.kind
     : step.path === '/animations' && step.detail ? `Recherche « ${step.detail.replace(/_/g, ' ')} »` : step.path === '/' ? 'Accueil' : step.title || step.path;
 
 function VisitRow({ visit }: { visit: Visit }) {

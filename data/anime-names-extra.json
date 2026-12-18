@@ -1,3 +1,21 @@
 {
-  "jojo's_bizarre_adventure_series": ["JJBA", "JoJo"]
+  "jojo's_bizarre_adventure_series": ["JJBA", "JoJo"],
+  "ao_no_exorcist_series": ["AoEx", "Blue Exorcist"],
+  "black_clover": ["BC"],
+  "bleach:_thousand_year_blood_war_arc": ["TYBW", "Bleach TYBW"],
+  "cyberpunk:_edgerunners_series": ["CBP"],
+  "devil_may_cry_series": ["DMC"],
+  "girls_band_cry": ["GBC"],
+  "haikyuu!!_series": ["HQ"],
+  "jigokuraku": ["Hell's Paradise"],
+  "kaguya-sama:_love_is_war_series": ["Kaguya", "Kaguya Sama"],
+  "kuroko_no_basket_series": ["KnB"],
+  "little_witch_academia": ["LWA"],
+  "mushoku_tensei_series": ["MT"],
+  "re:_zero_kara_hajimeru_isekai_seikatsu_series": ["ReZero"],
+  "tensei_shitara_slime_datta_ken": ["Slime"],
+  "tokyo_revengers": ["TR"],
+  "vinland_saga_series": ["Vinland"],
+  "youkoso_jitsuryoku_shijou_shugi_no_kyoushitsu_e_series": ["COTE"],
+  "yu-gi-oh!": ["YGO"]
 }

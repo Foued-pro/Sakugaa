@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { animeHref, animeName, artistHref } from "@/lib/featured-artists";
 import { nameKey } from "@/lib/name-key";
 import { prettyTag } from "@/lib/pretty-tag";
 import { loadAnimeNames } from "@/lib/tag-index";
+import { track, trackSearch } from "@/lib/track";
+import { buildTypoIndex, closest } from "@/lib/typos";
 
 /** « keys » : le nom et, pour un anime, ses autres noms (« Attack on Titan »), prêts à comparer. */
 type Artist = [name: string, count: number, keys: string[]];
@@ -47,17 +49,24 @@ export function ArtistSearch({ kind = 'artist' }: { kind?: Kind }) {
 
     // Les mots peuvent être tapés dans n'importe quel ordre : « nakamura yutaka ».
     const words = nameKey(value).split(' ').filter(Boolean);
+    const typos = useMemo(() => buildTypoIndex(artists.flatMap(artist => artist[2].map(key => ({ key, count: artist[1], value: artist })))), [artists]);
     const results: Artist[] = [];
     if (words.join('').length >= 2) {
         for (const artist of artists) {
             if (artist[2].some(key => words.every(word => key.includes(word)))) results.push(artist);
             if (results.length === MAX_RESULTS) break;
         }
+        // Rien ne correspond : c'est peut-être une faute de frappe.
+        if (!results.length) results.push(...closest(typos, words.join(' '), MAX_RESULTS));
     }
     const showList = open && words.join('').length >= 2 && artists.length > 0;
 
     const go = (artist: Artist | undefined) => {
-        if (!artist) return;
+        if (!artist) {
+            if (value.trim()) track('empty', value.trim());
+            return;
+        }
+        trackSearch(value, [artist[0]]);
         setOpen(false);
         startTransition(() => router.push(config.href(artist[0])));
     };

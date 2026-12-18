@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Minus, Search, X } from "lucide-react";
 import { TrackEmpty } from "@/components/page-views";
+import { trackSearch } from "@/lib/track";
 import { KIND_LABEL, loadTagIndex, searchQuery, suggest, toTag, understand, type Suggestion } from "@/lib/tag-index";
 
 interface TagSearchProps {
@@ -47,10 +48,11 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
 
     const notice = useSearchParams();
     const missed = (notice.get('missed') ?? '').slice(0, 80);
+    const corrected = (notice.get('typed') ?? '').slice(0, 80);
     const otherAnime = (notice.get('other') ?? '').split(' ').filter(Boolean).slice(0, 3);
 
-    const go = (next: string[], missed = '', otherAnime: string[] = []) => {
-        const query = searchQuery(param, { tags: next, missed, otherAnime }, keep);
+    const go = (next: string[], missed = '', otherAnime: string[] = [], corrected = '') => {
+        const query = searchQuery(param, { tags: next, missed, otherAnime, typed: corrected }, keep);
         startTransition(() => router.push(query ? `${basePath}?${query}` : basePath));
     };
 
@@ -65,16 +67,19 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
         reset();
         if (!toTag(text).replace(/^-+/, '')) return;
         const index = await loadTagIndex();
-        const { tags: typed, missed, otherAnime } = understand(index, text);
+        const found = understand(index, text);
+        const { tags: typed, missed, otherAnime } = found;
+        // Le texte tapé, même quand une suggestion a été choisie.
+        trackSearch(value.trim() || text, typed);
         const isAnime = (tag: string) => index.byName.get(tag)?.[1] === 's';
         const anime = typed.find(isAnime);
         // La page est déjà celle d'un anime : un autre se cherche parmi tous les clips.
-        if (withoutAnime && anime && anime !== own) return startTransition(() => router.push(`/animations?${searchQuery('search', { tags: typed, missed, otherAnime })}`));
+        if (withoutAnime && anime && anime !== own) return startTransition(() => router.push(`/animations?${searchQuery('search', found)}`));
         const added = typed.filter(tag => tag !== own && !tags.includes(tag) && !tags.includes(`-${tag}`));
         if (!added.length && !missed) return;
         // Un clip n'appartient qu'à un seul anime : le nouveau remplace l'ancien.
         const kept = added.some(isAnime) ? tags.filter(tag => !isAnime(tag)) : tags;
-        go([...kept, ...added], missed, otherAnime);
+        go([...kept, ...added], missed, otherAnime, found.typed);
     };
 
     /** Une étiquette choisie passe de « avec » à « sans », et inversement. */
@@ -143,8 +148,9 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
                 {suggestions.length > 0 && <SuggestionList id="tag-suggestions" suggestions={suggestions} selected={selected} onPick={add} />}
             </form>
 
-            {(missed || otherAnime.length > 0) && (
+            {(missed || corrected || otherAnime.length > 0) && (
                 <div role="status" className="text-sm text-muted-foreground space-y-1">
+                    {corrected && tags.length > 0 && <p>Showing <span className="text-foreground">{tags.map(label).join(', ')}</span> for “{corrected}”.</p>}
                     {missed && <p>No tag matches <span className="text-foreground">“{missed}”</span>, so it was left out.</p>}
                     {otherAnime.length > 0 && (
                         <p>

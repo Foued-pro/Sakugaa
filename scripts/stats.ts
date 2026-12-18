@@ -59,6 +59,7 @@ if (hour?.day) {
     if (stats.visits) console.log('Visites :', JSON.stringify({ ...stats.visits, recent: undefined }));
     console.log('Cloudflare :', JSON.stringify(stats.outcomes));
     console.log('Recherches :', stats.searches.map(row => `${row.query} (${row.count})`).join(', '));
+    console.log('Textes tapés :', (stats.typed ?? []).map(row => `${row.query} (${row.count})`).join(', ') || 'aucun');
     console.log('Sans résultat :', stats.empty.map(row => `${row.query} (${row.count})`).join(', '));
     console.log('Provenances :', stats.referrers.map(row => `${row.host} (${row.count})`).join(', '));
     title('Erreurs (« recent » : en cours)');

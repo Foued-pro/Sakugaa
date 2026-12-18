@@ -1,6 +1,6 @@
 let arrived = false;
 
-export type TrackedAction = 'compare' | 'empty' | 'favorite' | 'share' | 'download' | 'error';
+export type TrackedAction = 'compare' | 'empty' | 'favorite' | 'share' | 'download' | 'error' | 'search';
 
 /**
  * Signal envoyé au site par les vrais navigateurs (voir server/analytics.ts) :
@@ -26,6 +26,9 @@ export function track(event?: TrackedAction, detail?: string) {
         ...(event && { event, detail }),
     });
 }
+
+/** Ce que le visiteur a tapé, et où ça l'a mené : « aot → shingeki_no_kyojin_series ». */
+export const trackSearch = (typed: string, tags: string[]) => track('search', `${typed.trim().slice(0, 80)} → ${tags.join(' ') || 'rien'}`);
 
 /** Temps passé sur une page, seulement quand elle était à l'écran. */
 export const trackTime = (path: string, seconds: number) => send({ path, event: 'time', seconds });

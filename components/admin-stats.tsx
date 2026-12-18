@@ -392,6 +392,8 @@ export function AdminStats() {
                             rows={stats.pages.map(row => ({ key: row.path + row.title, label: <Link href={row.path} className="hover:underline">{row.title || row.path}</Link>, value: row.views }))} />
                         <Ranking title="Recherches" empty="Pas encore de recherche."
                             rows={stats.searches.map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
+                        <Ranking title="Ce que les gens tapent, et où ça mène" empty="Pas encore de texte noté."
+                            rows={(stats.typed ?? []).map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
                         <Ranking title="Recherches sans résultat" empty="Aucune."
                             rows={stats.empty.map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
                         <Ranking title="D'où viennent les visiteurs (arrivées)" empty="Pas encore de données."

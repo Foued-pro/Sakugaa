@@ -5,6 +5,7 @@
  * noms des anime (« Attack on Titan », « AoT » pour shingeki_no_kyojin).
  */
 import { nameKey } from '@/lib/name-key';
+import { buildTypoIndex, closest, type TypoIndex } from '@/lib/typos';
 
 export type TagKind = 'a' | 's' | 't';
 
@@ -33,7 +34,11 @@ export interface TagIndex {
     byKey: Map<string, Entry>;
     /** Synonymes et autres noms, tels qu'affichés. */
     others: { key: string; text: string; entry: Entry }[];
+    /** Pour retrouver un nom mal écrit ; préparé à la première faute. */
+    typos?: TypoIndex<Entry>;
 }
+
+const typosOf = (index: TagIndex) => index.typos ??= buildTypoIndex([...index.byKey].map(([key, entry]) => ({ key, count: entry[2], value: entry })));
 
 export function buildIndex({ tags, aliases, names }: IndexFile): TagIndex {
     const byName = new Map(tags.map(entry => [entry[0], entry]));
@@ -106,6 +111,10 @@ export function suggest(index: TagIndex, text: string, allowed: (name: string, k
         if (starts.length === limit) break;
     }
     const exact = index.byKey.get(query);
+    // Rien ne correspond : c'est peut-être une faute de frappe.
+    if (!starts.length && !contains.length && !via.size) {
+        return closest(typosOf(index), query, limit, ok).map(([name, kind, count]) => ({ name, kind, count }));
+    }
     const byCount = [...via.keys()].sort((a, b) => b[2] - a[2]);
     return [...new Set([...(exact && ok(exact) ? [exact] : []), ...starts, ...byCount, ...contains])].slice(0, limit).map(entry => {
         const other = via.get(entry);
@@ -120,14 +129,17 @@ export interface Understood {
     missed: string;
     /** Anime laissés de côté : un clip n'appartient qu'à un seul. */
     otherAnime: string[];
+    /** Ce qui a été tapé, quand une faute a été corrigée. */
+    typed?: string;
 }
 
 /** Paramètres de l'adresse des résultats. « missed » et « other » expliquent au visiteur ce qui a été laissé de côté. */
-export function searchQuery(param: string, { tags, missed, otherAnime }: Understood, keep: Record<string, string> = {}): string {
+export function searchQuery(param: string, { tags, missed, otherAnime, typed }: Understood, keep: Record<string, string> = {}): string {
     const params = new URLSearchParams(keep);
     if (tags.length) params.set(param, tags.join(' '));
     if (missed) params.set('missed', missed.slice(0, 80));
     if (otherAnime.length) params.set('other', otherAnime.slice(0, 3).join(' '));
+    if (typed) params.set('typed', typed.slice(0, 80));
     return params.toString();
 }
 
@@ -135,6 +147,27 @@ export function searchQuery(param: string, { tags, missed, otherAnime }: Underst
 const MAX_WORDS = 12;
 /** Au milieu d'une phrase, un mot seul doit désigner une étiquette courante : « time » n'est pas un animateur. */
 const COMMON = 20;
+
+const usable = (entry: Entry, word: string, size: number) => size > 1 || entry[1] === 't' || (entry[2] >= COMMON && word.length > 2);
+
+/** Lit les mots de gauche à droite, le plus long nom d'abord. Avec « typos », un nom mal écrit compte aussi. */
+function split(index: TagIndex, words: string[], typos: boolean) {
+    const found: Entry[] = [];
+    const missed: string[] = [];
+    for (let i = 0; i < words.length;) {
+        let size = Math.min(MAX_WORDS, words.length - i);
+        let match: Entry | undefined;
+        for (; size > 0 && !match; size--) {
+            const part = words.slice(i, i + size).join(' ');
+            const entry = index.byKey.get(part) ?? (typos ? closest(typosOf(index), part)[0] : undefined);
+            if (entry && usable(entry, words[i]!, size)) { match = entry; break; }
+        }
+        if (match) found.push(match);
+        else missed.push(words[i]!);
+        i += match ? size : 1;
+    }
+    return { found, missed };
+}
 
 /**
  * Découpe ce que le visiteur a tapé en étiquettes connues :
@@ -146,23 +179,15 @@ export function understand(index: TagIndex, text: string): Understood {
     if (whole) return { tags: [whole[0]], missed: '', otherAnime: [] };
 
     const words = nameKey(text).split(' ').filter(Boolean);
-    const found: Entry[] = [];
-    const missed: string[] = [];
-    for (let i = 0; i < words.length;) {
-        let size = Math.min(MAX_WORDS, words.length - i);
-        let match: Entry | undefined;
-        for (; size > 0; size--) {
-            const entry = index.byKey.get(words.slice(i, i + size).join(' '));
-            if (entry && (size > 1 || entry[1] === 't' || (entry[2] >= COMMON && words[i]!.length > 2))) { match = entry; break; }
-        }
-        if (match) found.push(match);
-        else missed.push(words[i]!);
-        i += match ? size : 1;
-    }
+    const exact = split(index, words, false);
+    // Les fautes seulement s'il reste un mot inconnu : un nom bien écrit n'est jamais « corrigé ».
+    const close = exact.missed.length ? split(index, words, true) : exact;
+    const corrected = close.missed.length < exact.missed.length;
+    const { found, missed } = corrected ? close : exact;
     // Rien de reconnu : on cherche le texte tel quel, la page dira qu'il n'y a rien.
     if (!found.length) return { tags: typed ? [typed] : [], missed: '', otherAnime: [] };
     const names = (kind: (k: TagKind) => boolean) => [...new Set(found.filter(entry => kind(entry[1])).map(entry => entry[0]))];
     const [anime, ...otherAnime] = names(kind => kind === 's');
     const tags = [...new Set(found.map(entry => entry[0]))].filter(tag => tag === anime || !otherAnime.includes(tag));
-    return { tags, missed: missed.join(' '), otherAnime };
+    return { tags, missed: missed.join(' '), otherAnime, ...(corrected && { typed: text.trim() }) };
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Search, X } from "lucide-react";
 import { SuggestionList } from "@/components/tag-search";
+import { trackSearch } from "@/lib/track";
 import { loadTagIndex, searchQuery, suggest, toTag, understand, type Suggestion } from "@/lib/tag-index";
 
 interface QuickTag {
@@ -25,7 +26,10 @@ export function HomeSearch({ size = "normal", centered = false, quickTags }: { s
         setValue("");
         setSuggestions([]);
         setSelected(-1);
-        const query = toTag(raw) ? searchQuery("search", understand(await loadTagIndex(), raw)) : "";
+        const found = toTag(raw) ? understand(await loadTagIndex(), raw) : null;
+        // Le texte tapé, même quand une suggestion a été choisie.
+        if (found) trackSearch(value.trim() || raw, found.tags);
+        const query = found ? searchQuery("search", found) : "";
         startTransition(() => router.push(query ? `/animations?${query}` : "/animations"));
     };
 

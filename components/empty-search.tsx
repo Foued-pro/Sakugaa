@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { loadTagIndex, searchQuery, understand } from "@/lib/tag-index";
-import { track } from "@/lib/track";
+import { track, trackSearch } from "@/lib/track";
 
 /**
  * Recherche sans résultat. Une adresse écrite à la main ou un vieux lien (« ?search=attack_on_titan »)
@@ -18,7 +18,10 @@ export function EmptySearch({ query }: { query: string }) {
             if (left) return;
             const found = understand(index, query.replace(/_/g, ' '));
             const better = !/(^| )-/.test(query) && found.tags.join(' ') !== query && found.tags.every(tag => index.byName.has(tag));
-            if (better) router.replace(`/animations?${searchQuery('search', found)}`);
+            if (better) {
+                trackSearch(query, found.tags);
+                router.replace(`/animations?${searchQuery('search', found)}`);
+            }
             else track('empty', query);
         });
         return () => { left = true; };
