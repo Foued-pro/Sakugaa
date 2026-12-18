@@ -11,7 +11,9 @@ import { getClipCount, getClips, PAGE_SIZE, prettyTag, resolveAnime, resolveArti
 
 export const dynamic = 'force-dynamic';
 
-const POPULAR_TAGS = ['yutaka_nakamura', 'production_materials', 'jujutsu_kaisen', 'impact_frames', 'debris'];
+const POPULAR_TAGS = ['yutaka_nakamura', 'jujutsu_kaisen', 'impact_frames', 'debris'];
+/** Étiquette de Sakugabooru pour les dessins : genga, layouts, storyboards… */
+const DRAWINGS = 'production_materials';
 
 interface PageProps {
     searchParams: Promise<{ search?: string | string[]; page?: string | string[] }>;
@@ -104,6 +106,19 @@ export default async function AnimationsPage({ searchParams }: PageProps) {
                     </div>
 
                     <div className="flex flex-wrap gap-2.5 items-center mt-1">
+                        <Link
+                            href={listHref(tags.includes(DRAWINGS) ? tags.filter(t => t !== DRAWINGS) : [...tags.filter(t => t !== `-${DRAWINGS}`), DRAWINGS])}
+                            prefetch={false}
+                            aria-pressed={tags.includes(DRAWINGS)}
+                            className={`btn-smooth text-xs px-3.5 py-1.5 rounded-full font-medium border ${
+                                tags.includes(DRAWINGS)
+                                    ? 'bg-white text-black border-white'
+                                    : 'bg-card text-foreground border-border hover:border-white/30'
+                            }`}
+                        >
+                            <PendingLabel>Drawings only</PendingLabel>
+                        </Link>
+                        <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
                         <span className="text-xs font-medium text-muted-foreground mr-1">Popular:</span>
                         {POPULAR_TAGS.map(tag => {
                             const active = tags.includes(tag);

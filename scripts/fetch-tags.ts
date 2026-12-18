@@ -8,6 +8,8 @@ const ARTISTS = 'public/artists.json';
 const ANIME = 'public/anime.json';
 const INDEX = 'public/search-index.json';
 const ALIAS_PAGES = 60;
+/** Les étiquettes générales qui annoncent au plus ce nombre de clips sont recomptées. */
+const RARE = 5;
 const ARTIST_TYPE = 1;
 const ANIME_TYPE = 3;
 
@@ -24,7 +26,7 @@ async function main() {
     fs.writeFileSync(ANIME, JSON.stringify(anime.map(t => [t.name, t.count])));
     console.log(`✓ ${data.length} tags, ${artists.length} artists and ${anime.length} anime written`);
     const aliases = await fetchAliases(data).catch(error => { console.warn(`⚠ Aliases not refreshed (${error.message})`); return {}; });
-    writeIndex(data, aliases);
+    await writeIndex(data, aliases);
 }
 
 /** Synonymes validés par Sakugabooru (« car » → « vehicle »). */
@@ -46,15 +48,36 @@ async function fetchAliases(tags: SourceTag[]): Promise<Record<string, string>> 
 
 /**
  * Index de la recherche tolérante : chaque étiquette avec son genre (animateur, anime ou
- * étiquette) et son nombre de clips, plus les synonymes. Voir lib/fuzzy-search.ts.
+ * étiquette) et son nombre de clips, plus les synonymes. Voir lib/tag-index.ts.
  */
-function writeIndex(tags: SourceTag[], aliases: Record<string, string>) {
+async function writeIndex(tags: SourceTag[], aliases: Record<string, string>) {
+    await recountRareTags(tags);
     const kind = (type: number) => (type === ARTIST_TYPE ? 'a' : type === ANIME_TYPE ? 's' : 't');
     const entries = tags
         .filter(t => t.count > 0 && t.name !== 'artist_unknown')
         .map(t => [t.name, kind(t.type), t.count]);
     fs.writeFileSync(INDEX, JSON.stringify({ tags: entries, aliases }));
     console.log(`✓ search index: ${entries.length} tags, ${Object.keys(aliases).length} aliases`);
+}
+
+/**
+ * Le compte de Sakugabooru inclut les clips supprimés : « fightiing » annonce 1 clip mais n'en
+ * montre aucun. On recompte les étiquettes rares (souvent des fautes de frappe), et celles
+ * qui n'ont plus de clip visible tombent à 0, donc hors des suggestions.
+ */
+async function recountRareTags(tags: SourceTag[]) {
+    const rare = tags.filter(t => t.type !== ARTIST_TYPE && t.type !== ANIME_TYPE && t.count > 0 && t.count <= RARE);
+    let dropped = 0;
+    for (let i = 0; i < rare.length; i += 6) {
+        await Promise.all(rare.slice(i, i + 6).map(async tag => {
+            const res = await fetch(`https://www.sakugabooru.com/post.xml?limit=1&tags=${encodeURIComponent(tag.name)}`);
+            const count = res.ok ? /count="(\d+)"/.exec(await res.text())?.[1] : undefined;
+            if (count === undefined) return;
+            tag.count = Number(count);
+            if (tag.count === 0) dropped++;
+        }));
+    }
+    console.log(`✓ ${rare.length} rare tags recounted, ${dropped} without visible clips`);
 }
 
 // Si Sakugabooru est en panne, on garde les listes déjà présentes au lieu de
