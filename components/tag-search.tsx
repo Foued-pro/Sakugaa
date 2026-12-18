@@ -63,19 +63,21 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
         setSelected(-1);
     };
 
-    const add = async (text: string) => {
+    const add = async (text: string, picked = false) => {
         reset();
         if (!toTag(text).replace(/^-+/, '')) return;
         const index = await loadTagIndex();
-        const found = understand(index, text);
+        const found = understand(index, text, picked);
         const { tags: typed, missed, otherAnime } = found;
         // Le texte tapé, même quand une suggestion a été choisie.
         trackSearch(value.trim() || text, typed);
+        // Sur la page d'un anime, taper son nom mène à la série : c'est le même.
+        const isOwn = (tag: string) => tag === own || tag === `${own}_series`;
         const isAnime = (tag: string) => index.byName.get(tag)?.[1] === 's';
         const anime = typed.find(isAnime);
         // La page est déjà celle d'un anime : un autre se cherche parmi tous les clips.
-        if (withoutAnime && anime && anime !== own) return startTransition(() => router.push(`/animations?${searchQuery('search', found)}`));
-        const added = typed.filter(tag => tag !== own && !tags.includes(tag) && !tags.includes(`-${tag}`));
+        if (withoutAnime && anime && !isOwn(anime)) return startTransition(() => router.push(`/animations?${searchQuery('search', found)}`));
+        const added = typed.filter(tag => !(withoutAnime && isOwn(tag)) && tag !== own && !tags.includes(tag) && !tags.includes(`-${tag}`));
         if (!added.length && !missed) return;
         // Un clip n'appartient qu'à un seul anime : le nouveau remplace l'ancien.
         const kept = added.some(isAnime) ? tags.filter(tag => !isAnime(tag)) : tags;
@@ -112,7 +114,7 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
             <form
                 role="search"
                 className="relative"
-                onSubmit={(e) => { e.preventDefault(); add(suggestions[selected]?.name ?? value); }}
+                onSubmit={(e) => { e.preventDefault(); const choice = suggestions[selected]?.name; add(choice ?? value, choice !== undefined); }}
             >
                 <Search className="absolute left-5 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-muted-foreground pointer-events-none" aria-hidden="true" />
                 <input
@@ -145,7 +147,7 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
                         : <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover/btn:translate-x-0.5" />}
                 </button>
 
-                {suggestions.length > 0 && <SuggestionList id="tag-suggestions" suggestions={suggestions} selected={selected} onPick={add} />}
+                {suggestions.length > 0 && <SuggestionList id="tag-suggestions" suggestions={suggestions} selected={selected} onPick={name => add(name, true)} />}
             </form>
 
             {(missed || corrected || otherAnime.length > 0) && (

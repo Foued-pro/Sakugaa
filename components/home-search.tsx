@@ -21,12 +21,12 @@ export function HomeSearch({ size = "normal", centered = false, quickTags }: { s
     const [selected, setSelected] = useState(-1);
     const latest = useRef("");
 
-    const submitTag = async (raw: string) => {
+    const submitTag = async (raw: string, picked = false) => {
         latest.current = "";
         setValue("");
         setSuggestions([]);
         setSelected(-1);
-        const found = toTag(raw) ? understand(await loadTagIndex(), raw) : null;
+        const found = toTag(raw) ? understand(await loadTagIndex(), raw, picked) : null;
         // Le texte tapé, même quand une suggestion a été choisie.
         if (found) trackSearch(value.trim() || raw, found.tags);
         const query = found ? searchQuery("search", found) : "";
@@ -66,7 +66,8 @@ export function HomeSearch({ size = "normal", centered = false, quickTags }: { s
                 className="relative"
                 onSubmit={(e) => {
                     e.preventDefault();
-                    submitTag(suggestions[selected]?.name ?? value);
+                    const choice = suggestions[selected]?.name;
+                    submitTag(choice ?? value, choice !== undefined);
                 }}
             >
                 <Search
@@ -123,7 +124,7 @@ export function HomeSearch({ size = "normal", centered = false, quickTags }: { s
                     )}
                 </button>
 
-                {suggestions.length > 0 && <SuggestionList id="home-tag-suggestions" suggestions={suggestions} selected={selected} onPick={submitTag} />}
+                {suggestions.length > 0 && <SuggestionList id="home-tag-suggestions" suggestions={suggestions} selected={selected} onPick={name => submitTag(name, true)} />}
             </form>
 
             <div className={`mt-5 flex flex-wrap items-center gap-2.5 ${centered ? "justify-center" : ""}`}>

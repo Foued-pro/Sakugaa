@@ -40,17 +40,23 @@ export interface TagIndex {
 
 const typosOf = (index: TagIndex) => index.typos ??= buildTypoIndex([...index.byKey].map(([key, entry]) => ({ key, count: entry[2], value: entry })));
 
+/** « dragon_ball » n'est que le premier anime : on mène à « dragon_ball_series », sauf si elle est moins complète. */
+function wholeSeries(byName: Map<string, Entry>, entry: Entry): Entry {
+    const series = entry[1] === 's' ? byName.get(`${entry[0]}_series`) : undefined;
+    return series && series[1] === 's' && series[2] >= entry[2] ? series : entry;
+}
+
 export function buildIndex({ tags, aliases, names }: IndexFile): TagIndex {
     const byName = new Map(tags.map(entry => [entry[0], entry]));
     const keyed = tags.map(entry => ({ entry, key: nameKey(entry[0]) }));
     const byKey = new Map<string, Entry>();
-    for (const { entry, key } of keyed) if (!byKey.has(key)) byKey.set(key, entry);
+    for (const { entry, key } of keyed) if (!byKey.has(key)) byKey.set(key, wholeSeries(byName, entry));
     const others: TagIndex['others'] = [];
     const addOther = (text: string, entry: Entry | undefined) => {
         const key = nameKey(text);
         if (!entry || !key) return;
         others.push({ key, text, entry });
-        if (!byKey.has(key)) byKey.set(key, entry);
+        if (!byKey.has(key)) byKey.set(key, wholeSeries(byName, entry));
     };
     // Les noms d'abord : « demon slayer » mène à toute la série, pas à une seule saison.
     for (const [tag, list] of Object.entries(names)) for (const text of list) addOther(text, byName.get(tag));
@@ -157,9 +163,11 @@ function split(index: TagIndex, words: string[], typos: boolean) {
     for (let i = 0; i < words.length;) {
         let size = Math.min(MAX_WORDS, words.length - i);
         let match: Entry | undefined;
+        // « dragon ball saiyan » : le début est déjà un nom, la suite n'en est pas une faute (sauf une lettre, « dragon ball supr »).
+        const named = typos && words.slice(i).some((_, n) => n > 0 && n < size - 1 && index.byKey.has(words.slice(i, i + n + 1).join(' ')));
         for (; size > 0 && !match; size--) {
             const part = words.slice(i, i + size).join(' ');
-            const entry = index.byKey.get(part) ?? (typos ? closest(typosOf(index), part)[0] : undefined);
+            const entry = index.byKey.get(part) ?? (typos ? closest(typosOf(index), part, 1, undefined, named ? 1 : 2)[0] : undefined);
             if (entry && usable(entry, words[i]!, size)) { match = entry; break; }
         }
         if (match) found.push(match);
@@ -172,10 +180,12 @@ function split(index: TagIndex, words: string[], typos: boolean) {
 /**
  * Découpe ce que le visiteur a tapé en étiquettes connues :
  * « yutaka nakamura attack on titan » → yutaka_nakamura, shingeki_no_kyojin_series.
+ * Une suggestion choisie (« picked ») reste telle quelle ; un nom tapé mène à la série entière.
  */
-export function understand(index: TagIndex, text: string): Understood {
+export function understand(index: TagIndex, text: string, picked = false): Understood {
     const typed = toTag(text).replace(/^-+/, '');
-    const whole = index.byName.get(typed) ?? index.byKey.get(nameKey(text));
+    const named = index.byName.get(typed);
+    const whole = named ? (picked ? named : wholeSeries(index.byName, named)) : index.byKey.get(nameKey(text));
     if (whole) return { tags: [whole[0]], missed: '', otherAnime: [] };
 
     const words = nameKey(text).split(' ').filter(Boolean);

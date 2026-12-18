@@ -15,7 +15,7 @@ const SHORT_MIN_COUNT = 100;
 // Les espaces ne comptent pas : « dragonball » et « dragon ball » sont le même nom.
 const compactOf = (key: string) => key.replace(/ /g, '');
 const digitsOf = (key: string) => key.replace(/[^\p{N}]+/gu, ' ').trim();
-const allowed = (length: number) => length < MIN_LENGTH ? 0 : length < SHORT ? 1 : length < 15 ? 2 : 3;
+const allowed = (length: number) => length < MIN_LENGTH ? 0 : length < SHORT ? 1 : 2;
 
 export function buildTypoIndex<T>(candidates: Iterable<Candidate<T>>): TypoIndex<T> {
     const index: TypoIndex<T> = new Map();
@@ -51,10 +51,10 @@ export function distance(a: string, b: string, max: number): number {
 }
 
 /** Noms les plus proches : d'abord le moins de fautes, puis la même première lettre, puis le plus de clips. */
-export function closest<T>(index: TypoIndex<T>, key: string, limit = 1, ok: (value: T) => boolean = () => true): T[] {
+export function closest<T>(index: TypoIndex<T>, key: string, limit = 1, ok: (value: T) => boolean = () => true, most = 2): T[] {
     const compact = compactOf(key);
     if (compact.length < 4) return [];
-    const max = allowed(compact.length);
+    const max = Math.min(most, allowed(compact.length));
     const digits = digitsOf(key);
     const found = new Map<T, { errors: number; start: number; count: number }>();
     for (let length = compact.length - max; length <= compact.length + max; length++) {
