@@ -10,7 +10,7 @@ import { caption, Thumbnail, thumbnailClass } from "@/components/clip-thumbnail"
 import { NoMatchNote } from "@/components/no-match-note";
 import { MatchPreview, MatchProgressBar, showProgress } from "@/components/match-progress";
 import { matchClips, unlockVideos, type Match } from "@/lib/align";
-import { placeFor, reversePlace } from "@/lib/pieces";
+import { hasExtra, placeFor } from "@/lib/pieces";
 import type { ClipVersion } from "@/app/type/sakugabooru";
 
 const FRAME = 1001 / 24000;
@@ -21,6 +21,12 @@ const DRIFT = 0.015;
 const JUMP = 0.25;
 /** Plus d'une image d'écart avec le calage trouvé : quelqu'un a déplacé un côté à la main. */
 const BY_HAND = 0.06;
+
+const GRAY_KEY = 'sakugaa:compare-gray';
+/** Choix gardé d'une visite à l'autre ; noir et blanc au départ. */
+function readGray() {
+    try { return localStorage.getItem(GRAY_KEY) !== 'off'; } catch { return true; }
+}
 
 interface SideProps {
     title: string;
@@ -158,6 +164,12 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     const startB = pieces ? startA + pieces[0]!.offset : 0;
     const [leftSrc, rightSrc] = found?.sources ?? [leftClip.videoSrc, rightClip.videoSrc];
 
+    const [gray, setGray] = useState(() => readGray());
+    const changeGray = (value: boolean) => {
+        setGray(value);
+        try { localStorage.setItem(GRAY_KEY, value ? 'on' : 'off'); } catch { /* Stockage refusé : le choix vaut pour cette fois. */ }
+    };
+
     const stop = useCallback(() => {
         cancelAnimationFrame(loopRequest.current);
         loopRequest.current = 0;
@@ -225,19 +237,19 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
             const timeA = a.video.currentTime;
             const timeB = b.video.currentTime;
             const restarted = timeB < previousB && timeB < JUMP && !waiting;
-            if (following.current && pieces && !restarted) {
-                const place = placeFor(pieces, timeA);
-                // La vidéo de gauche est revenue avant le début commun : les deux y retournent.
-                if (place.time < -FRAME) {
+            if (following.current && pieces) {
+                // Fin d'une des vidéos, ou moment d'avant le début commun : les deux y retournent ensemble.
+                if (restarted || timeA < startA - JUMP) {
                     waiting = false;
                     b.video.playbackRate = a.video.playbackRate;
-                    offset.current = place.offset;
-                    previousA = MIDDLE_OF_FIRST_FRAME - place.offset;
-                    previousB = MIDDLE_OF_FIRST_FRAME;
+                    offset.current = startB - startA;
+                    previousA = startA + MIDDLE_OF_FIRST_FRAME;
+                    previousB = startB + MIDDLE_OF_FIRST_FRAME;
                     a.video.currentTime = previousA;
                     b.video.currentTime = previousB;
                     return;
                 }
+                const place = placeFor(pieces, timeA);
                 // Pas de dessin pour ce passage : la vidéo de droite attend le suivant.
                 if (place.held) {
                     if (!waiting) b.video.currentTime = place.time;
@@ -255,8 +267,6 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                     return;
                 }
                 if (b.video.seeking) { previousA = timeA; previousB = Math.max(0, place.time); return; }
-            } else if (following.current && pieces && restarted) {
-                offset.current = timeB - reversePlace(pieces, timeB);
             }
             const drift = timeB - timeA - offset.current;
             const rate = a.video.playbackRate;
@@ -278,7 +288,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
             previousB = timeB;
         };
         loopRequest.current = requestAnimationFrame(follow);
-    }, [speed, pause, stop, pieces, placeAt]);
+    }, [speed, pause, stop, pieces, placeAt, startA, startB]);
 
     const step = useCallback((direction: 1 | -1, repeated = false) => {
         const [a, b] = [leftRef.current, rightRef.current];
@@ -319,7 +329,8 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         if (!a || !b) return;
         pause();
         const [timeA, timeB] = [a.time(), b.time()];
-        if (placeAt(timeA)) {
+        // Calage trouvé : on revient toujours au premier plan commun, même si un côté a été déplacé.
+        if (pieces) {
             a.seek(startA + MIDDLE_OF_FIRST_FRAME);
             b.seek(startB + MIDDLE_OF_FIRST_FRAME);
             return;
@@ -388,7 +399,8 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
 
     return (
         <div ref={rootRef} className="flex-1 flex flex-col">
-            <div role="group" aria-label="View" className="self-center flex p-1 mb-6 rounded-full bg-surface-muted border border-border">
+            <div className="self-center flex flex-wrap items-center justify-center gap-x-5 gap-y-3 mb-6">
+            <div role="group" aria-label="View" className="flex p-1 rounded-full bg-surface-muted border border-border">
                 {views.map(({ label, icon: Icon, value }) => (
                     <button key={label} type="button" aria-pressed={stacked === value} onClick={() => { moveCut(stageRef.current, 50); setStacked(value); }} className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold touch-manipulation transition-colors duration-200 ${stacked === value ? 'bg-white/15 text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
                         <Icon size={16} aria-hidden="true" />
@@ -396,9 +408,16 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                     </button>
                 ))}
             </div>
+            {pieces && hasExtra(pieces) && (
+                <label className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground cursor-pointer touch-manipulation">
+                    <input type="checkbox" checked={gray} onChange={event => changeGray(event.target.checked)} className="w-4 h-4 accent-white" />
+                    Black and white when there is no drawing
+                </label>
+            )}
+            </div>
             <div ref={stageRef} className={stacked ? `grid grid-cols-1 w-full max-w-[min(100%,124vh)] mx-auto mt-auto ${searching ? 'mb-auto' : ''}` : `grid grid-cols-1 lg:grid-cols-2 ${bare ? 'gap-3' : 'gap-6'} my-auto`}>
                 <Side title={left.title} versions={left.versions} selected={leftClip} onSelect={choose(setLeftClip)} playerRef={leftRef} searching={searching} src={leftSrc} startTime={MIDDLE_OF_FIRST_FRAME + startA} stacked={stacked} bare={bare} clip={stacked && leftOnTop ? LEFT_OF_CUT : undefined} />
-                <Side title={right.title} versions={right.versions} selected={rightClip} onSelect={choose(setRightClip)} playerRef={rightRef} searching={searching} src={rightSrc} startTime={MIDDLE_OF_FIRST_FRAME + startB} stacked={stacked} bare={bare} clip={stacked && !leftOnTop ? RIGHT_OF_CUT : undefined} note={pieces && pieces.length > 1 && <NoMatchNote left={leftRef} placeAt={placeAt} silent={stacked} />} />
+                <Side title={right.title} versions={right.versions} selected={rightClip} onSelect={choose(setRightClip)} playerRef={rightRef} searching={searching} src={rightSrc} startTime={MIDDLE_OF_FIRST_FRAME + startB} stacked={stacked} bare={bare} clip={stacked && !leftOnTop ? RIGHT_OF_CUT : undefined} note={pieces && pieces.length > 1 && <NoMatchNote left={leftRef} placeAt={placeAt} silent={stacked} gray={gray} />} />
                 {stacked && !searching && (
                     <div className="relative z-[2] self-start [grid-area:1/1] aspect-video">
                         <Reveal box={stageRef} input={cutRef} left={left.title} right={right.title} />
@@ -458,7 +477,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                             <ChevronRight size={22} aria-hidden="true" />
                         </HoldButton>
                         <SpeedPicker speed={speed} onChange={changeSpeed} className="mx-1" />
-                        <button type="button" onClick={restart} className={iconButton} aria-label="Back to the start" title="Back to the start, keeping both sides lined up">
+                        <button type="button" onClick={restart} className={iconButton} aria-label="Back to the start" title="Back to the start, with both sides lined up">
                             <RotateCcw size={18} aria-hidden="true" />
                         </button>
                     </div>}

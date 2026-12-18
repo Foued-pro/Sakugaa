@@ -50,8 +50,8 @@ export function placeFor(pieces: Piece[], time: number): Place {
     return { time: (held ? to : time) + offset, offset, held, extra: held && next.from + next.offset - to - offset <= SMALL_GAP };
 }
 
-/** L'inverse : moment de la première vidéo qui va avec ce moment de la deuxième. */
-export function reversePlace(pieces: Piece[], time: number): number {
-    const piece = pieces.findLast(({ from, offset }) => from + offset <= time) ?? pieces[0]!;
-    return Math.min(time - piece.offset, piece === pieces.at(-1) ? Infinity : piece.to);
-}
+/** Y a-t-il des passages qui n'existent que dans la première vidéo ? */
+export const hasExtra = (pieces: Piece[]): boolean => pieces.some((piece, index) => {
+    const next = pieces[index + 1];
+    return next !== undefined && placeFor(pieces, (piece.to + next.from) / 2).extra;
+});

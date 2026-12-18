@@ -82,7 +82,11 @@ export async function GET(request: Request) {
             'X-Content-Type-Options': 'nosniff',
             'Cache-Control': 'private, max-age=3600',
         });
-        if (length && /^\d+$/.test(length)) headers.set('Content-Length', length);
+        if (length && /^\d+$/.test(length)) {
+            headers.set('Content-Length', length);
+            // Content-Length se perd en route quand le fichier est envoyé au fur et à mesure.
+            headers.set('X-File-Size', length);
+        }
 
         return new NextResponse(response.body, { headers });
     } catch {

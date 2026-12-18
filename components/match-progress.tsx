@@ -1,18 +1,24 @@
+"use client";
+
+import { useEffect, useRef } from "react";
 import type { MatchProgress } from "@/lib/align";
+
+const megabytes = (bytes: number) => Math.round(bytes / 1e6);
 
 /**
  * Écrit directement dans la page : la progression change à chaque image lue,
  * bien trop souvent pour redessiner toute la fenêtre avec React.
  */
-export function showProgress(root: HTMLElement | null, { percent, read, total, side, picture }: MatchProgress) {
+export function showProgress(root: HTMLElement | null, { percent, received, size, read, total, side, picture }: MatchProgress) {
     const panel = root?.querySelector<HTMLElement>('[data-progress]');
     if (!root || !panel) return;
-    const rounded = String(Math.floor(percent));
-    panel.style.setProperty('--progress', `${percent}%`);
-    panel.querySelector('[role="progressbar"]')?.setAttribute('aria-valuenow', rounded);
-    const [value, count] = panel.querySelectorAll('[data-value]');
-    if (value) value.textContent = `${rounded}%`;
-    if (count) count.textContent = total ? `${read} of ${total} frames checked` : 'Loading both videos';
+    panel.dataset.progress = String(percent);
+    const step = panel.querySelector('[data-step]');
+    if (step) {
+        step.textContent = total && read >= total ? 'Finding the same shots'
+            : total ? `${read} of ${total} frames checked`
+                : size ? `Loading both videos, ${megabytes(received)} of ${megabytes(size)} MB` : received ? `Loading both videos, ${megabytes(received)} MB` : 'Opening both videos';
+    }
 
     const canvas = picture && root.querySelectorAll('canvas')[side];
     if (!canvas) return;
@@ -33,9 +39,43 @@ export function MatchPreview({ poster, bare }: { poster: string; bare: boolean }
     );
 }
 
+/** Avance prise sur la vraie progression quand elle tarde, pour montrer que rien n'est bloqué. */
+const MAX_LEAD = 14;
+const LEAD_SECONDS = 5;
+const CATCH_UP_SECONDS = 0.35;
+
+/** La barre glisse vers la vraie progression, sans jamais s'arrêter net ni reculer. */
 export function MatchProgressBar() {
+    const ref = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        let request = 0;
+        let shown = 0;
+        let target = 0;
+        let previous = performance.now();
+        let since = previous;
+        const update = (now: number) => {
+            request = requestAnimationFrame(update);
+            const panel = ref.current;
+            if (!panel) return;
+            const real = Number(panel.dataset.progress) || 0;
+            if (real > target) { target = real; since = now; }
+            const lead = Math.min(MAX_LEAD, (99 - target) * 0.6) * (1 - Math.exp(-(now - since) / 1000 / LEAD_SECONDS));
+            const gap = target + lead - shown;
+            if (gap > 0) shown += gap * (1 - Math.exp(-(now - previous) / 1000 / CATCH_UP_SECONDS));
+            previous = now;
+            const rounded = String(Math.floor(shown));
+            panel.style.setProperty('--progress', `${shown}%`);
+            panel.querySelector('[role="progressbar"]')?.setAttribute('aria-valuenow', rounded);
+            const value = panel.querySelector('[data-value]');
+            if (value) value.textContent = `${rounded}%`;
+        };
+        request = requestAnimationFrame(update);
+        return () => cancelAnimationFrame(request);
+    }, []);
+
     return (
-        <div data-progress className="w-full max-w-md px-5 py-3 rounded-2xl bg-surface-muted border border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
+        <div ref={ref} data-progress="0" className="w-full max-w-md px-5 py-3 rounded-2xl bg-surface-muted border border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
             <p className="flex items-baseline justify-between gap-3 text-sm font-semibold text-foreground">
                 Matching frames
                 <span data-value className="tabular-nums">0%</span>
@@ -43,7 +83,7 @@ export function MatchProgressBar() {
             <div role="progressbar" aria-label="Matching frames" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0} className="h-1.5 my-2 rounded-full bg-white/15 overflow-hidden">
                 <div className="h-full rounded-full bg-foreground" style={{ width: 'var(--progress, 0%)' }} />
             </div>
-            <p data-value className="text-xs text-muted-foreground tabular-nums truncate">Loading both videos</p>
+            <p data-step className="text-xs text-muted-foreground tabular-nums truncate">Opening both videos</p>
         </div>
     );
 }

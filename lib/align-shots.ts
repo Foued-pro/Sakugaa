@@ -44,7 +44,7 @@ function novelty(features: Float32Array[]): Float32Array {
     return result;
 }
 
-export async function alignShots(a: Float32Array[], b: Float32Array[], tables: Table[], pause: () => Promise<void>): Promise<Shot[]> {
+export async function alignShots(a: Float32Array[], b: Float32Array[], tables: Table[], pause: (done: number) => Promise<void>): Promise<Shot[]> {
     const [n, m, zooms] = [a.length, b.length, tables.length];
     const size = zooms * n;
     const points = (zoom: number, i: number, j: number) => {
@@ -62,7 +62,7 @@ export async function alignShots(a: Float32Array[], b: Float32Array[], tables: T
     const top = new Float32Array(n);
     const topState = new Int32Array(n);
     for (let j = 0; j < m; j++) {
-        if (j % 8 === 0) await pause();
+        if (j % 8 === 0) await pause(j / m);
         let best = 0;
         for (let i = 0; i < n; i++) {
             topState[i] = i;
@@ -102,7 +102,53 @@ export async function alignShots(a: Float32Array[], b: Float32Array[], tables: T
         end = -1;
         state = origins[j * n + i]!;
     }
-    return keepSure(shots, novelty(a), novelty(b), tables, points, m);
+    return snapToCuts(keepSure(shots, novelty(a), novelty(b), tables, points, m), findCuts(a), findCuts(b));
+}
+
+const CUT_CHANGE = 0.12;
+const CUT_RATIO = 4;
+const CUT_WINDOW = 5;
+/** Images qui commencent un nouveau plan : elles changent bien plus que leurs voisines. */
+function findCuts(features: Float32Array[]): Set<number> {
+    const changes = features.map((feature, index) => {
+        const last = features[index - 1];
+        return last ? feature.reduce((rest, value, i) => rest - value * last[i]!, 1) : 0;
+    });
+    const cuts = new Set([0, features.length]);
+    changes.forEach((change, index) => {
+        if (change < CUT_CHANGE) return;
+        const around = [...changes.slice(Math.max(1, index - CUT_WINDOW), index), ...changes.slice(index + 1, index + 1 + CUT_WINDOW)].sort((x, y) => x - y);
+        if (change > CUT_RATIO * (around[around.length >> 1] ?? 0)) cuts.add(index);
+    });
+    return cuts;
+}
+
+/** Un passage déborde ou s'arrête souvent à quelques images du vrai changement de plan. */
+const TRIM = 3;
+const EXTEND = 24;
+function snapToCuts(shots: Shot[], cutsA: Set<number>, cutsB: Set<number>): Shot[] {
+    const cutAt = (i: number, shift: number) => cutsA.has(i) || cutsB.has(i + shift);
+    const result = shots.map(shot => {
+        let { first, last } = shot;
+        for (let i = shot.first + 1; i <= shot.first + TRIM; i++) if (cutAt(i, shot.shift)) first = i;
+        for (let i = shot.last; i > shot.last - TRIM; i--) if (cutAt(i, shot.shift)) last = i - 1;
+        return last - first > 2 * TRIM ? { ...shot, first, last } : { ...shot };
+    });
+    result.forEach((shot, index) => {
+        const before = result[index - 1];
+        for (let n = 0; n < EXTEND && !cutAt(shot.first, shot.shift); n++) {
+            if (before && (shot.first - 1 <= before.last || shot.first - 1 + shot.shift === before.last + before.shift)) break;
+            shot.first--;
+        }
+    });
+    result.forEach((shot, index) => {
+        const after = result[index + 1];
+        for (let n = 0; n < EXTEND && !cutAt(shot.last + 1, shot.shift); n++) {
+            if (after && (shot.last + 1 >= after.first || shot.last + 1 + shot.shift === after.first + after.shift)) break;
+            shot.last++;
+        }
+    });
+    return result;
 }
 
 /** Garde la meilleure suite de plans dans l'ordre, si elle est assez solide ; sinon rien. */

@@ -12,7 +12,7 @@ const FRAME = 1001 / 24000;
 /** Une image sur deux suffit pour la recherche ; le réglage final se fait à l'image près. */
 const STEP = 2 * FRAME;
 const MAX_SAMPLES = 1800;
-const MAX_BYTES = 60_000_000;
+const MAX_BYTES = 120_000_000;
 const SEEK_TIMEOUT_MS = 4000;
 
 const W = 96;
@@ -38,6 +38,9 @@ export type Picture = HTMLVideoElement | VideoFrame;
 
 export interface MatchProgress {
     percent: number;
+    /** Octets reçus et à recevoir ; size vaut 0 tant que les deux tailles ne sont pas connues. */
+    received: number;
+    size: number;
     /** Images lues et à lire, des deux côtés. */
     read: number;
     total: number;
@@ -49,10 +52,12 @@ export interface MatchProgress {
 }
 
 /** Part de chaque étape dans la barre de progression. */
-const LOADING = 30;
-const READING = 60;
+const LOADING = 60;
+const READING = 20;
+const COMPARING = 10;
+const ALIGNING = 10;
 
-interface SideProgress { loaded: number; read: number; total: number; blocked?: boolean }
+interface SideProgress { loaded: number; received: number; size: number; read: number; total: number; blocked?: boolean }
 type Report = (change: Partial<SideProgress>, picture?: Picture) => void;
 
 interface Samples {
@@ -125,11 +130,12 @@ function once(video: HTMLVideoElement, event: 'loadedmetadata' | 'seeked', signa
 /** Passe par notre serveur : le navigateur interdit de lire les images d'un autre site. */
 async function download(src: string, signal: AbortSignal, report: Report): Promise<Uint8Array<ArrayBuffer>> {
     const response = await fetch(`/api/download?${new URLSearchParams({ url: src })}`, { signal });
-    const size = Number(response.headers.get('content-length'));
+    const size = Number(response.headers.get('x-file-size') ?? response.headers.get('content-length'));
     if (!response.ok || !response.body || size > MAX_BYTES) {
         await response.body?.cancel();
         throw new Error('Vidéo indisponible');
     }
+    report({ size });
     const parts: Uint8Array<ArrayBuffer>[] = [];
     const reader = response.body.getReader();
     for (let received = 0; ;) {
@@ -137,7 +143,7 @@ async function download(src: string, signal: AbortSignal, report: Report): Promi
         if (done) break;
         parts.push(value);
         received += value.byteLength;
-        if (size) report({ loaded: Math.min(1, received / size) });
+        report({ loaded: size ? Math.min(1, received / size) : 0, received, size });
     }
     return new Uint8Array(await new Blob(parts).arrayBuffer());
 }
@@ -402,8 +408,10 @@ export async function matchClips(srcA: string, srcB: string, signal: AbortSignal
     return { pieces, sources: [a.url, b.url] };
 }
 
+const NOT_STARTED: SideProgress = { loaded: 0, received: 0, size: 0, read: 0, total: 0, blocked: false };
+
 async function readBoth(srcA: string, srcB: string, signal: AbortSignal, onProgress: (progress: MatchProgress) => void) {
-    const sides: [SideProgress, SideProgress] = [{ loaded: 0, read: 0, total: 0, blocked: false }, { loaded: 0, read: 0, total: 0, blocked: false }];
+    const sides: [SideProgress, SideProgress] = [{ ...NOT_STARTED }, { ...NOT_STARTED }];
     const reportFor = (side: 0 | 1): Report => (change, picture) => {
         Object.assign(sides[side], change);
         const [left, right] = sides;
@@ -411,8 +419,13 @@ async function readBoth(srcA: string, srcB: string, signal: AbortSignal, onProgr
         const total = left.total && right.total ? left.total + right.total : 0;
         const read = left.read + right.read;
         const reading = sides.reduce((sum, item) => sum + (item.total ? item.read / item.total : 0), 0) / 2;
+        const received = left.received + right.received;
+        const size = left.size && right.size ? left.size + right.size : 0;
+        // Une petite vidéo déjà arrivée ne compte pas autant qu'une grosse en route.
+        const loaded = left.loaded + right.loaded === 2 ? 1 : size ? received / size : Math.min(left.loaded, right.loaded);
         onProgress({
-            percent: ((left.loaded + right.loaded) / 2) * LOADING + reading * READING,
+            percent: Math.min(1, loaded) * LOADING + reading * READING,
+            received, size,
             read, total, side, ...(picture && { picture }), blocked: Boolean(left.blocked || right.blocked),
         });
     };
@@ -425,12 +438,13 @@ async function findPieces(a: Samples, b: Samples, signal: AbortSignal, onProgres
 
     const featuresA = await describeAll(a.images, 1, signal);
     const total = a.images.length + b.images.length;
+    const advance = (percent: number) => onProgress({ percent, received: 0, size: 0, read: total, total, side: 0 });
     const tables: Table[] = [];
     let plain: Float32Array[] = [];
     /** Décalage unique, s'il y en a un qui convient à toute la vidéo. */
     let single: Shot | null = null;
     for (const [index, zoom] of ZOOMS.entries()) {
-        onProgress({ percent: LOADING + READING + (index / ZOOMS.length) * (100 - LOADING - READING), read: total, total, side: 0 });
+        advance(LOADING + READING + (index / ZOOMS.length) * COMPARING);
         const featuresB = await describeAll(b.images, zoom, signal);
         if (zoom === 1) plain = featuresB;
         const { shift, sure, table } = await search(featuresA, featuresB, signal);
@@ -443,7 +457,11 @@ async function findPieces(a: Samples, b: Samples, signal: AbortSignal, onProgres
     }
 
     // Plan par plan : les dessins n'ont pas toujours tous les plans, ni le même rythme.
-    const shots = await alignShots(featuresA, plain, tables, async () => { await breathe(); signal.throwIfAborted(); });
+    const shots = await alignShots(featuresA, plain, tables, async done => {
+        advance(LOADING + READING + COMPARING + done * ALIGNING);
+        await breathe();
+        signal.throwIfAborted();
+    });
     const pieces: Piece[] = [];
     for (const shot of shots) {
         pieces.push({ from: shot.first * STEP, to: (shot.last + 1) * STEP, offset: await refine(featuresA, b, shot, signal) });
