@@ -53,5 +53,30 @@
   ],
   // Identifiant de la mise en ligne, pour ne jamais servir une page d'une ancienne version.
   "version_metadata": { "binding": "VERSION" },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Version de test en ligne des branches autres que main (« wrangler preview »). Rien n'est repris du
+  // vrai site : base, images et statistiques séparées, aucun secret, donc ni connexion ni mails.
+  // WORKER_SELF_REFERENCE est absent exprès : il appellerait le vrai site.
+  "previews": {
+    "vars": { "FRAME_DAILY_LIMIT": "500" },
+    "media": { "binding": "MEDIA" },
+    "version_metadata": { "binding": "VERSION" },
+    "analytics_engine_datasets": [
+      { "binding": "ANALYTICS", "dataset": "sakugaa_dev" }
+    ],
+    "r2_buckets": [
+      { "binding": "FRAMES", "bucket_name": "sakugaa-frames-dev" }
+    ],
+    "d1_databases": [
+      { "binding": "DB", "database_name": "sakugaa-dev", "database_id": "b49f7fa6-2e79-40bf-ae26-fb2c98e7fced", "migrations_dir": "migrations" }
+    ],
+    "ratelimits": [
+      { "name": "CONTACT_LIMIT", "namespace_id": "2001", "simple": { "limit": 3, "period": 60 } },
+      { "name": "DOWNLOAD_LIMIT", "namespace_id": "2002", "simple": { "limit": 10, "period": 60 } },
+      { "name": "FRAME_LIMIT", "namespace_id": "2003", "simple": { "limit": 30, "period": 60 } },
+      { "name": "LOGIN_LIMIT", "namespace_id": "2004", "simple": { "limit": 10, "period": 60 } },
+      { "name": "ACCOUNT_LIMIT", "namespace_id": "2005", "simple": { "limit": 60, "period": 60 } },
+      { "name": "COMMENT_LIMIT", "namespace_id": "2006", "simple": { "limit": 4, "period": 60 } }
+    ]
+  }
 }
