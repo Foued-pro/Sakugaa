@@ -3,8 +3,10 @@ import { ClipGrid } from '@/components/clip-card';
 import { PendingLabel } from '@/components/link-pending';
 import { Pagination } from '@/components/pagination';
 import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
+import { hasSeasons, SeasonBar } from '@/components/season-bar';
 import { TagSearch } from '@/components/tag-search';
 import { TrackEmpty } from '@/components/page-views';
+import { partHref } from '@/lib/anime-parts';
 import { isSeasonTag } from '@/lib/season';
 import { getClipCount, getClips, PAGE_SIZE } from '@/lib/sakuga';
 
@@ -91,11 +93,13 @@ export async function TagClips({ tag, title, subtitle, basePath, state, withAnim
                     keep={query({ ...state, page: 1 }, false)}
                     withoutAnime={!withAnime}
                     own={tag}
+                    {...(!withAnime && hasSeasons(tag) && { hint: <>Type a technique, or a season like <span className="text-foreground">s2</span>.</> })}
                     placeholder={withAnime ? 'Search a tag or anime...' : 'Search a tag: car, fire, impact frames...'}
                 />
             </div>
 
-            <div className="mb-10">
+            <div className="mb-10 space-y-4">
+                {!withAnime && <SeasonBar tag={tag} tags={state.tags} href={part => partHref(part, query({ sort: state.sort, tags: state.tags.filter(t => !isSeasonTag(t)) }))} />}
                 <div className="sm:flex items-center gap-4">
                     <p className="w-16 shrink-0 mb-2 sm:mb-0 text-sm text-muted-foreground">Sort</p>
                     <div className="flex flex-wrap items-center gap-2">

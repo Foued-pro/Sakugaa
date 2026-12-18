@@ -5,6 +5,7 @@ import { ClipGrid } from '@/components/clip-card';
 import { PendingLabel } from '@/components/link-pending';
 import { Pagination } from '@/components/pagination';
 import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
+import { SeasonBar } from '@/components/season-bar';
 import { TagSearch } from '@/components/tag-search';
 import { TrackEmpty } from '@/components/page-views';
 import { EmptySearch } from '@/components/empty-search';
@@ -124,8 +125,14 @@ export default async function AnimationsPage({ searchParams }: PageProps) {
                                 {subject || 'Explore clips'}
                             </h1>
                         </div>
-                        <TagSearch tags={tags} seasonHint={anime.length === 1 && !tags.some(isSeasonTag)} />
+                        <TagSearch tags={tags} hint={<>Add a season to an anime: <span className="text-foreground">attack on titan s2</span></>} />
                     </div>
+
+                    {anime.length === 1 && (
+                        <div className="mb-5">
+                            <SeasonBar tag={anime[0]!} tags={tags} href={part => listHref([...part.split(' '), ...tags.filter(t => t !== anime[0] && !isSeasonTag(t))])} />
+                        </div>
+                    )}
 
                     <div className="flex flex-wrap gap-2.5 items-center mt-1">
                         <Link

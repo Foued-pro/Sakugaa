@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Search, X } from "lucide-react";
 import { SuggestionList } from "@/components/tag-search";
 import { trackSearch } from "@/lib/track";
-import { loadTagIndex, searchQuery, suggest, toTag, understand, type Suggestion } from "@/lib/tag-index";
+import { loadTagIndex, searchQuery, suggestAll, toTag, understand, type Suggestion } from "@/lib/tag-index";
 
 interface QuickTag {
     label: string;
@@ -44,7 +44,7 @@ export function HomeSearch({ size = "normal", centered = false, quickTags }: { s
         }
         const index = await loadTagIndex();
         if (latest.current !== query) return;
-        setSuggestions(suggest(index, next, () => true, 7));
+        setSuggestions(suggestAll(index, next, () => true, 7));
     };
 
     const onKeyDown = (e: React.KeyboardEvent) => {

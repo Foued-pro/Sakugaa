@@ -4,8 +4,9 @@
  * clips, triées du plus au moins de clips, plus les synonymes de Sakugabooru et les autres
  * noms des anime (« Attack on Titan », « AoT » pour shingeki_no_kyojin).
  */
+import { familyOf, seasonNumber, type AnimeParts } from '@/lib/anime-parts';
 import { nameKey } from '@/lib/name-key';
-import { askedSeason, seasonNames, seasonTag, type Season } from '@/lib/season';
+import { askedSeason, isSeasonTag, seasonNames, seasonTag, type Season } from '@/lib/season';
 import { buildTypoIndex, closest, type TypoIndex } from '@/lib/typos';
 
 export type TagKind = 'a' | 's' | 't';
@@ -18,6 +19,8 @@ export interface Suggestion {
     count: number;
     /** Synonyme tapé, quand la suggestion vient de lui (« car » pour « vehicle »). */
     via?: string;
+    /** Nom affiché, pour une saison ou un film. */
+    title?: string;
 }
 
 type Entry = [name: string, kind: TagKind, count: number];
@@ -26,6 +29,7 @@ interface IndexFile {
     tags: Entry[];
     aliases: Record<string, string>;
     names: Record<string, string[]>;
+    parts?: AnimeParts;
 }
 
 export interface TagIndex {
@@ -35,6 +39,8 @@ export interface TagIndex {
     byKey: Map<string, Entry>;
     /** Synonymes et autres noms, tels qu'affichés. */
     others: { key: string; text: string; entry: Entry }[];
+    /** Saisons et films de chaque anime. */
+    parts: AnimeParts;
     /** Pour retrouver un nom mal écrit ; préparé à la première faute. */
     typos?: TypoIndex<Entry>;
 }
@@ -47,7 +53,7 @@ function wholeSeries(byName: Map<string, Entry>, entry: Entry): Entry {
     return series && series[1] === 's' && series[2] >= entry[2] ? series : entry;
 }
 
-export function buildIndex({ tags, aliases, names }: IndexFile): TagIndex {
+export function buildIndex({ tags, aliases, names, parts = {} }: IndexFile): TagIndex {
     const byName = new Map(tags.map(entry => [entry[0], entry]));
     const keyed = tags.map(entry => ({ entry, key: nameKey(entry[0]) }));
     const byKey = new Map<string, Entry>();
@@ -69,7 +75,7 @@ export function buildIndex({ tags, aliases, names }: IndexFile): TagIndex {
             : entry[1] === 'a' && words.length === 2 ? `${words[1]} ${words[0]}` : '';
         if (variant && !byKey.has(variant)) byKey.set(variant, entry);
     }
-    return { tags: keyed, byName, byKey, others };
+    return { tags: keyed, byName, byKey, others, parts };
 }
 
 let namesPromise: Promise<Record<string, string[]>> | null = null;
@@ -81,14 +87,23 @@ export function loadAnimeNames(): Promise<Record<string, string[]>> {
     return namesPromise;
 }
 
+let partsPromise: Promise<AnimeParts> | null = null;
+export function loadAnimeParts(): Promise<AnimeParts> {
+    partsPromise ??= fetch('/anime-parts.json')
+        .then(res => res.ok ? res.json() as Promise<AnimeParts> : Promise.reject(new Error(String(res.status))))
+        .catch(() => { partsPromise = null; return {}; });
+    return partsPromise;
+}
+
 // L'index et les noms (400 Ko compressés) ne sont téléchargés que si le visiteur utilise une recherche.
 let indexPromise: Promise<TagIndex> | null = null;
 export function loadTagIndex(): Promise<TagIndex> {
     indexPromise ??= Promise.all([
         fetch('/search-index.json').then(res => res.ok ? res.json() as Promise<Omit<IndexFile, 'names'>> : Promise.reject(new Error(String(res.status)))),
         loadAnimeNames(),
+        loadAnimeParts(),
     ])
-        .then(([index, names]) => buildIndex({ ...index, names }))
+        .then(([index, names, parts]) => buildIndex({ ...index, names, parts }))
         .catch(() => { indexPromise = null; return buildIndex({ tags: [], aliases: {}, names: {} }); });
     return indexPromise;
 }
@@ -131,6 +146,46 @@ export function suggest(index: TagIndex, text: string, allowed: (name: string, k
         return { name: entry[0], kind: entry[1], count: entry[2], ...(other && !nameKey(entry[0]).startsWith(query) ? { via: other } : {}) };
     });
 }
+
+/** Saisons proposées sous un anime dont le nom vient d'être tapé. */
+const SHOWN_PARTS = 4;
+
+/**
+ * Saisons et films à proposer : « snk » propose ses premières saisons, « snk s2 » la saison 2,
+ * « chainsaw man movie » le film. « s2 » tout court parle de l'anime déjà affiché (« shown »).
+ */
+export function suggestParts(index: TagIndex, text: string, shown?: string): { parts: Suggestion[]; asked: boolean } {
+    const words = nameKey(text).replace(/\b(?:season|saison|s) ?(\d{1,2})\b/g, 'season $1').replace(/\bsaison\b/g, 'season').split(' ').filter(Boolean);
+    for (let size = words.length; size >= 0; size--) {
+        const wanted = words.slice(size);
+        const anime = size ? index.byKey.get(words.slice(0, size).join(' ')) : undefined;
+        const tag = anime?.[1] === 's' ? anime[0] : size ? undefined : shown;
+        const family = tag && familyOf(index.parts, tag);
+        if (!family) continue;
+        const base = label(family.root.replace(/_series$/, ''));
+        const parts = family.parts
+            .filter(([, name]) => {
+                const key = nameKey(name).split(' ');
+                return wanted.every(word => key.some(other => /^\d+$/.test(word) ? other === word : other.startsWith(word)));
+            })
+            .map(([query, name, count]): Suggestion => ({ name: query, kind: 's', count, title: name.toLowerCase().includes(base) ? name.toLowerCase() : `${base} · ${name.toLowerCase()}` }));
+        if (parts.length) return { parts: wanted.length ? parts : parts.slice(0, SHOWN_PARTS), asked: wanted.length > 0 };
+    }
+    return { parts: [], asked: false };
+}
+
+/** Suggestions, avec les saisons : en tête quand elles sont demandées, sinon juste après l'anime. */
+export function suggestAll(index: TagIndex, text: string, allowed: (name: string, kind: TagKind) => boolean, limit = 8, shown?: string): Suggestion[] {
+    const others = suggest(index, text, allowed, limit);
+    const { parts, asked } = suggestParts(index, text, shown);
+    const names = new Set(parts.map(part => part.name));
+    const rest = others.filter(({ name }) => !names.has(name));
+    const list = asked || !rest.length ? [...parts, ...(asked && parts.length ? [] : rest)] : [rest[0]!, ...parts, ...rest.slice(1)];
+    return list.slice(0, limit);
+}
+
+/** « -my_hero_academia » → « my hero academia » */
+export const label = (tag: string) => tag.replace(/^-/, '').replace(/^season:/, 'season ').replace(/_/g, ' ');
 
 export interface Understood {
     /** Étiquettes reconnues, un seul anime au plus. */
@@ -183,6 +238,8 @@ function split(index: TagIndex, words: string[], typos: boolean) {
 
 /** Étiquettes d'une saison : la sienne si elle existe, sinon l'anime et « season:2 », cherchée dans la source des clips. */
 function seasonTags(index: TagIndex, anime: string, season: Season): string[] | null {
+    const part = familyOf(index.parts, anime)?.parts.find(p => seasonNumber(p) === season);
+    if (part) return part[0].split(' ');
     const base = anime.replace(/_series$/, '');
     const tagOf = (n: Season) => seasonNames(base, n).find(name => index.byName.get(name)?.[1] === 's');
     const own = tagOf(season);
@@ -200,6 +257,8 @@ function seasonTags(index: TagIndex, anime: string, season: Season): string[] | 
  * Une suggestion choisie (« picked ») reste telle quelle ; un nom tapé mène à la série entière.
  */
 export function understand(index: TagIndex, text: string, picked = false): Understood {
+    // Une saison choisie dans la liste : « my_hero_academia season:2 ».
+    if (picked && isSeasonTag(text.split(' ')[1] ?? '')) return { tags: text.split(' '), missed: '', otherAnime: [] };
     const typed = toTag(text).replace(/^-+/, '');
     const named = index.byName.get(typed);
     const whole = named ? (picked ? named : wholeSeries(index.byName, named)) : index.byKey.get(nameKey(text));

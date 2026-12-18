@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Minus, Search, X } from "lucide-react";
 import { TrackEmpty } from "@/components/page-views";
+import { familyOf, partHref } from "@/lib/anime-parts";
 import { nameKey } from "@/lib/name-key";
 import { askedSeason, isSeasonTag } from "@/lib/season";
 import { trackSearch } from "@/lib/track";
-import { KIND_LABEL, loadTagIndex, searchQuery, suggest, toTag, understand, type Suggestion } from "@/lib/tag-index";
+import { KIND_LABEL, label, loadTagIndex, searchQuery, suggestAll, toTag, understand, type Suggestion } from "@/lib/tag-index";
 
 interface TagSearchProps {
     /** Étiquettes choisies ; « -cgi » exclut une étiquette. */
@@ -22,14 +23,12 @@ interface TagSearchProps {
     withoutAnime?: boolean;
     /** Étiquette de la page elle-même, jamais proposée. */
     own?: string;
-    /** Explique comment choisir une saison, quand un anime est affiché. */
-    seasonHint?: boolean;
+    /** Petit texte au-dessus de la barre. */
+    hint?: React.ReactNode;
     placeholder?: string;
 }
 
-const label = (tag: string) => tag.replace(/^-/, '').replace(/^season:/, 'season ').replace(/_/g, ' ');
-
-export function TagSearch({ tags, basePath = '/animations', param = 'search', keep = {}, withoutAnime = false, own, seasonHint = false, placeholder = 'Search animator, series...' }: TagSearchProps) {
+export function TagSearch({ tags, basePath = '/animations', param = 'search', keep = {}, withoutAnime = false, own, hint, placeholder = 'Search animator, series...' }: TagSearchProps) {
     const router = useRouter();
     const [pending, startTransition] = useTransition();
     const [value, setValue] = useState('');
@@ -74,7 +73,8 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
         // « season 2 » tout court : celle de l'anime déjà affiché.
         const shown = own ?? tags.find(tag => index.byName.get(tag)?.[1] === 's');
         const onlySeason = shown && askedSeason(nameKey(text))?.rest === '';
-        const found = understand(index, onlySeason ? `${shown.replace(/_/g, ' ')} ${text}` : text, picked);
+        const root = shown && (familyOf(index.parts, shown)?.root ?? shown);
+        const found = understand(index, onlySeason ? `${label(root!)} ${text}` : text, picked);
         const { tags: typed, missed, otherAnime } = found;
         // Le texte tapé, même quand une suggestion a été choisie.
         trackSearch(value.trim() || text, typed);
@@ -82,6 +82,8 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
         const isOwn = (tag: string) => tag === own || tag === `${own}_series`;
         const isAnime = (tag: string) => index.byName.get(tag)?.[1] === 's';
         const anime = typed.find(isAnime);
+        // Une autre saison du même anime : on reste sur les pages d'anime.
+        if (withoutAnime && anime && !isOwn(anime) && typed.every(tag => tag === anime || isSeasonTag(tag)) && familyOf(index.parts, anime)?.root === root) return startTransition(() => router.push(partHref(typed.join(' '), keep)));
         // La page est déjà celle d'un anime : un autre se cherche parmi tous les clips.
         if (withoutAnime && anime && !isOwn(anime)) return startTransition(() => router.push(`/animations?${searchQuery('search', found)}`));
         const added = typed.filter(tag => !(withoutAnime && isOwn(tag)) && tag !== own && !tags.includes(tag) && !tags.includes(`-${tag}`));
@@ -103,7 +105,8 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
         const index = await loadTagIndex();
         if (latest.current !== query) return;
         const chosen = new Set(tags.map(t => t.replace(/^-/, '')));
-        setSuggestions(suggest(index, next, (name, kind) => !chosen.has(name) && name !== own && !(withoutAnime && kind === 's')));
+        const shown = own ?? tags.find(tag => index.byName.get(tag)?.[1] === 's');
+        setSuggestions(suggestAll(index, next, (name, kind) => !chosen.has(name) && name !== own && !(withoutAnime && kind === 's'), 8, shown));
     };
 
     const onKeyDown = (e: React.KeyboardEvent) => {
@@ -118,6 +121,7 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
 
     return (
         <div className="w-full lg:w-[500px] flex flex-col gap-5">
+            {hint && <p className="-mb-2 px-5 text-xs text-muted-foreground">{hint}</p>}
             <form
                 role="search"
                 className="relative"
@@ -212,7 +216,7 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
                             </button>
                         )}
                     </div>
-                    <p className="text-xs text-muted-foreground">Click a tag to exclude it.{seasonHint && ' For one season, search “season 1”.'}</p>
+                    {!tags.every(isSeasonTag) && <p className="text-xs text-muted-foreground">Click a tag to exclude it.</p>}
                 </div>
             )}
         </div>
@@ -223,7 +227,7 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
 export function SuggestionList({ id, suggestions, selected, onPick }: { id: string; suggestions: Suggestion[]; selected: number; onPick: (name: string) => void }) {
     return (
         <ul id={id} role="listbox" className="rise absolute top-[calc(100%+8px)] left-0 right-0 bg-card/95 backdrop-blur-md border border-border rounded-2xl overflow-hidden z-50 p-1.5 shadow-2xl text-left">
-            {suggestions.map(({ name, kind, count, via }, i) => (
+            {suggestions.map(({ name, kind, count, via, title }, i) => (
                 <li
                     key={name}
                     id={`${id}-${i}`}
@@ -233,7 +237,7 @@ export function SuggestionList({ id, suggestions, selected, onPick }: { id: stri
                     className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-foreground cursor-pointer hover:bg-surface-muted ${i === selected ? 'bg-surface-muted' : ''}`}
                 >
                     <span className="min-w-0 flex-1 truncate">
-                        {label(name)}
+                        {title ?? label(name)}
                         {via && <span className="ml-1.5 text-xs text-muted-foreground">({label(via)})</span>}
                     </span>
                     <span className="shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{KIND_LABEL[kind]}</span>
