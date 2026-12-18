@@ -15,9 +15,10 @@ export function showProgress(root: HTMLElement | null, { percent, received, size
     panel.dataset.progress = String(percent);
     const step = panel.querySelector('[data-step]');
     if (step) {
-        step.textContent = total && read >= total ? 'Finding the same shots'
+        step.textContent = size && received < size ? `Loading both videos, ${megabytes(received)} of ${megabytes(size)} MB`
+            : total && read >= total ? 'Finding the same shots'
             : total ? `${read} of ${total} frames checked`
-                : size ? `Loading both videos, ${megabytes(received)} of ${megabytes(size)} MB` : received ? `Loading both videos, ${megabytes(received)} MB` : 'Opening both videos';
+                : received ? `Loading both videos, ${megabytes(received)} MB` : 'Opening both videos';
     }
 
     const canvas = picture && root.querySelectorAll('canvas')[side];

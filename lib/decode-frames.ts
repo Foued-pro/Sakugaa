@@ -1,3 +1,4 @@
+import type { Incoming } from '@/lib/incoming';
 import { videoSamples } from '@/lib/mp4-window';
 
 /** Images envoyées d'avance au décodeur : assez pour l'occuper, sans remplir la mémoire. */
@@ -7,10 +8,12 @@ const STALL_MS = 8000;
 /**
  * Lit une vidéo d'une traite, sans se déplacer image par image dans un lecteur : environ
  * dix fois plus rapide. Appelle `onFrame` pour chaque moment de `times` (croissants, en secondes).
+ * Commence dès que l'index est là, sans attendre la fin du téléchargement.
  * Renvoie false si ce navigateur ou cette vidéo ne le permet pas.
  */
-export async function decodeFrames(file: Uint8Array<ArrayBuffer>, timesFor: (duration: number) => number[], signal: AbortSignal, onFrame: (frame: VideoFrame, index: number) => void): Promise<boolean> {
+export async function decodeFrames({ file, ready, index }: Pick<Incoming, 'file' | 'ready' | 'index'>, timesFor: (duration: number) => number[], signal: AbortSignal, onFrame: (frame: VideoFrame, index: number) => void): Promise<boolean> {
     if (typeof VideoDecoder === 'undefined') return false;
+    await index();
     const track = videoSamples(file);
     if (!track || !(await VideoDecoder.isConfigSupported(track.config).catch(() => null))?.supported) return false;
     signal.throwIfAborted();
@@ -50,6 +53,7 @@ export async function decodeFrames(file: Uint8Array<ArrayBuffer>, timesFor: (dur
     try {
         decoder.configure(track.config);
         for (const { offset, size, key, time } of track.samples) {
+            await ready(offset, offset + size);
             while (decoder.decodeQueueSize > QUEUE && !failure) await room();
             signal.throwIfAborted();
             if (failure) return false;

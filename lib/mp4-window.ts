@@ -30,6 +30,21 @@ function boxes(data: Bytes, from: number, to: number): Box[] {
     return list;
 }
 
+/** Partie du fichier où se trouve l'index, d'après ses premiers octets ; null si on ne peut pas le savoir. */
+export function indexRegion(head: Bytes, size: number): { start: number; end: number } | null {
+    const view = viewOf(head);
+    let at = 0;
+    while (at + 16 <= head.byteLength) {
+        const short = view.getUint32(at);
+        const length = short === 1 ? Number(view.getBigUint64(at + 8)) : short || size - at;
+        if (length < 8 || at + length > size) return null;
+        if (view.getUint32(at + 4) === 0x6d6f6f76) return { start: at, end: at + length };
+        at += length;
+    }
+    // Au-delà de ce qui est reçu, sans doute après les images : tout ce qui suit est nécessaire.
+    return at < size ? { start: at, end: size } : null;
+}
+
 function find(data: Bytes, parent: Box, ...path: string[]): Box | undefined {
     let box: Box | undefined = parent;
     for (const type of path) {

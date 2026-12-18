@@ -8,6 +8,9 @@ import { decodeFrames } from '@/lib/decode-frames';
 import { alignShots, type Shot, type Table } from '@/lib/align-shots';
 import { bestFraming, fitRect, frameImage, H, likelyFramings, ratioOf, stretch, W, type Framing, type Gray } from '@/lib/framing';
 import { gifToVideo } from '@/lib/gif-video';
+import { receive, type Incoming } from '@/lib/incoming';
+import { describe, MIN_OVERLAP, similarity } from '@/lib/edges';
+import { createPool } from '@/lib/edges-pool';
 import { exactEdges, type Alike, type Frames, type Passage } from '@/lib/exact-edges';
 import { joinPieces, type Piece } from '@/lib/pieces';
 
@@ -18,20 +21,8 @@ const MAX_SAMPLES = 1800;
 const MAX_BYTES = 120_000_000;
 const SEEK_TIMEOUT_MS = 4000;
 
-const SIZE = W * H;
-const CELL = 4;
-const COLS = Math.ceil((W - 1) / CELL);
-const ROWS = Math.ceil((H - 1) / CELL);
-const ANGLES = 4;
-const LENGTH = ANGLES * ROWS * COLS;
-
 /** Plus serré, un seul décalage pour toute la vidéo n'est plus assez sûr. */
 const MIN_SINGLE_ZOOM = 0.7;
-const MIN_OVERLAP = 8;
-/** Seuils mesurés sur de vrais clips : au-dessous, deux clips sans rapport peuvent se ressembler. */
-const MIN_SCORE = 6;
-const MIN_LEAD = 2.5;
-
 /** Image à montrer pendant la recherche. */
 export type Picture = HTMLVideoElement | VideoFrame;
 
@@ -126,27 +117,6 @@ function once(video: HTMLVideoElement, event: 'loadedmetadata' | 'seeked', signa
     });
 }
 
-/** Passe par notre serveur : le navigateur interdit de lire les images d'un autre site. */
-async function download(src: string, signal: AbortSignal, report: Report): Promise<Uint8Array<ArrayBuffer>> {
-    const response = await fetch(`/api/download?${new URLSearchParams({ url: src })}`, { signal });
-    const size = Number(response.headers.get('x-file-size') ?? response.headers.get('content-length'));
-    if (!response.ok || !response.body || size > MAX_BYTES) {
-        await response.body?.cancel();
-        throw new Error('Vidéo indisponible');
-    }
-    report({ size });
-    const parts: Uint8Array<ArrayBuffer>[] = [];
-    const reader = response.body.getReader();
-    for (let received = 0; ;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        parts.push(value);
-        received += value.byteLength;
-        report({ loaded: size ? Math.min(1, received / size) : 0, received, size });
-    }
-    return new Uint8Array(await new Blob(parts).arrayBuffer());
-}
-
 async function openVideo(url: string, signal: AbortSignal, report: Report): Promise<HTMLVideoElement> {
     const video = document.createElement('video');
     video.muted = true;
@@ -202,12 +172,12 @@ const countOf = (duration: number) => Math.min(MAX_SAMPLES, Math.ceil((duration 
 const SHOWN_EVERY = 6;
 
 /** Toutes les images d'un coup ; null si le navigateur ne sait pas décoder cette vidéo. */
-async function decodeSamples(file: Uint8Array<ArrayBuffer>, signal: AbortSignal, report: Report): Promise<Pick<Samples, 'images' | 'between'> | null> {
+async function decodeSamples(source: Pick<Incoming, 'file' | 'ready' | 'index'>, signal: AbortSignal, report: Report): Promise<Pick<Samples, 'images' | 'between'> | null> {
     const all: Gray[] = [];
     let shrink: ((picture: Picture) => Gray) | undefined;
-    const complete = await decodeFrames(file, duration => {
+    const complete = await decodeFrames(source, duration => {
         const total = countOf(duration);
-        report({ loaded: 1, total });
+        report({ total });
         return Array.from({ length: total * 2 }, (_, i) => FRAME / 2 + i * FRAME);
     }, signal, (frame, index) => {
         shrink ??= createShrinker(frame.displayWidth, frame.displayHeight);
@@ -226,13 +196,19 @@ async function readSamples(src: string, signal: AbortSignal, report: Report): Pr
         report({ loaded: 1, read: known.images.length, total: known.images.length });
         return known;
     }
-    const original = await download(src, signal, report);
-    const file = src.endsWith('.gif') ? await gifToVideo(original, signal) : original;
-    const url = URL.createObjectURL(new Blob([file], { type: 'video/mp4' }));
+    const incoming = await receive(src, MAX_BYTES, signal, (received, size) => report({ loaded: received / size, received, size }));
+    let source: Pick<Incoming, 'file' | 'ready' | 'index'> = incoming;
+    if (src.endsWith('.gif')) {
+        await incoming.complete;
+        const file = await gifToVideo(incoming.file, signal);
+        source = { file, ready: async () => undefined, index: async () => undefined };
+    }
+    const decoded = await decodeSamples(source, signal, report);
+    await incoming.complete;
+    const url = URL.createObjectURL(new Blob([source.file], { type: 'video/mp4' }));
     let video: HTMLVideoElement | undefined;
     try {
         let samples: Samples;
-        const decoded = await decodeSamples(file, signal, report);
         if (decoded) {
             samples = { url, ...decoded };
         } else {
@@ -260,125 +236,6 @@ async function readSamples(src: string, signal: AbortSignal, report: Report): Pr
         URL.revokeObjectURL(url);
         throw error;
     }
-}
-
-/** Moyenne autour de chaque point, sur un carré de 2 × radius + 1. */
-function blur(source: Float32Array, radius: number): Float32Array {
-    const span = 2 * radius + 1;
-    const pass = (input: Float32Array, lines: number, count: number, line: number, next: number) => {
-        const output = new Float32Array(SIZE);
-        for (let l = 0; l < lines; l++) {
-            const start = l * line;
-            const at = (i: number) => input[start + Math.min(count - 1, Math.max(0, i)) * next]!;
-            let sum = 0;
-            for (let i = -radius; i <= radius; i++) sum += at(i);
-            for (let i = 0; i < count; i++) {
-                output[start + i * next] = sum / span;
-                sum += at(i + radius + 1) - at(i - radius);
-            }
-        }
-        return output;
-    };
-    return pass(pass(source, W, H, 1, W), H, W, W, 1);
-}
-
-/** Contours de l'image, rangés par zone et par direction. */
-function describe(image: Float32Array): Float32Array {
-    const strength = new Float32Array(SIZE);
-    const angle = new Float32Array(SIZE);
-    for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-            const i = y * W + x;
-            const dx = x > 0 && x < W - 1 ? image[i + 1]! - image[i - 1]! : 0;
-            const dy = y > 0 && y < H - 1 ? image[i + W]! - image[i - W]! : 0;
-            strength[i] = Math.hypot(dx, dy);
-            angle[i] = (((Math.atan2(dy, dx) + Math.PI) % Math.PI) / Math.PI) * ANGLES;
-        }
-    }
-    const around = blur(strength, 6);
-    const result = new Float32Array(LENGTH);
-    let index = 0;
-    let mean = 0;
-    for (let direction = 0; direction < ANGLES; direction++) {
-        const channel = new Float32Array(SIZE);
-        for (let i = 0; i < SIZE; i++) {
-            const gap = Math.abs(angle[i]! - direction);
-            channel[i] = (strength[i]! / (around[i]! + 0.03)) * Math.max(0, 1 - Math.min(gap, ANGLES - gap));
-        }
-        const soft = blur(channel, 2);
-        for (let y = 1; y < H; y += CELL) {
-            for (let x = 1; x < W; x += CELL) {
-                // Les arrondis du calcul glissant peuvent passer juste sous zéro.
-                const value = Math.sqrt(Math.max(0, soft[y * W + x]!));
-                result[index++] = value;
-                mean += value / LENGTH;
-            }
-        }
-    }
-    let norm = 0;
-    for (let i = 0; i < LENGTH; i++) {
-        result[i] = result[i]! - mean;
-        norm += result[i]! ** 2;
-    }
-    norm = Math.sqrt(norm) + 1e-6;
-    for (let i = 0; i < LENGTH; i++) result[i] = result[i]! / norm;
-    return result;
-}
-
-function similarity(a: Float32Array, b: Float32Array): number {
-    let sum = 0;
-    for (let i = 0; i < LENGTH; i++) sum += a[i]! * b[i]!;
-    return sum;
-}
-
-async function describeAll(images: Gray[], framing: Framing, ratio: number, signal: AbortSignal): Promise<Float32Array[]> {
-    const result: Float32Array[] = [];
-    for (const image of images) {
-        if (result.length % 4 === 0) { await breathe(); signal.throwIfAborted(); }
-        result.push(describe(frameImage(image, framing, ratio)));
-    }
-    return result;
-}
-
-/** Meilleur décalage de « b » par rapport à « a », en nombre d'échantillons. */
-async function search(a: Float32Array[], b: Float32Array[], signal: AbortSignal) {
-    const [n, m] = [a.length, b.length];
-    const scores = new Float32Array(n * m);
-    const rows = new Float64Array(n);
-    const columns = new Float64Array(m);
-    let mean = 0;
-    for (let i = 0; i < n; i++) {
-        if (i % 8 === 0) { await breathe(); signal.throwIfAborted(); }
-        for (let j = 0; j < m; j++) {
-            const value = similarity(a[i]!, b[j]!);
-            scores[i * m + j] = value;
-            rows[i] = rows[i]! + value / m;
-            columns[j] = columns[j]! + value / n;
-            mean += value / (n * m);
-        }
-    }
-    // Certaines images ressemblent un peu à tout : on ne garde que ce qui dépasse l'habitude.
-    let variance = 0;
-    for (let i = 0; i < n; i++) {
-        for (let j = 0; j < m; j++) {
-            const value = scores[i * m + j]! - rows[i]! - columns[j]! + mean;
-            scores[i * m + j] = value;
-            variance += value ** 2 / (n * m);
-        }
-    }
-    const overlap = Math.min(MIN_OVERLAP, n, m);
-    const totals: { shift: number; score: number }[] = [];
-    for (let shift = overlap - n; shift <= m - overlap; shift++) {
-        const first = Math.max(0, -shift);
-        const last = Math.min(n, m - shift);
-        let sum = 0;
-        for (let i = first; i < last; i++) sum += scores[i * m + i + shift]!;
-        totals.push({ shift, score: sum / Math.sqrt((last - first) * variance) });
-    }
-    const best = totals.reduce((top, item) => (item.score > top.score ? item : top));
-    const second = Math.max(0.1, ...totals.filter(item => Math.abs(item.shift - best.shift) > 6).map(item => item.score));
-    const table: Table = { excess: scores, deviation: Math.sqrt(variance) || 1 };
-    return { ...best, sure: best.score >= MIN_SCORE && best.score / second >= MIN_LEAD, table };
 }
 
 export interface Match {
@@ -420,10 +277,19 @@ async function readBoth(srcA: string, srcB: string, signal: AbortSignal, onProgr
 }
 
 async function findPieces(a: Samples, b: Samples, signal: AbortSignal, onProgress: (progress: MatchProgress) => void): Promise<Piece[] | null> {
+    const pool = createPool(signal);
+    try {
+        return await findWith(pool.run, a, b, signal, onProgress);
+    } finally {
+        pool.close();
+    }
+}
+
+async function findWith(run: ReturnType<typeof createPool>['run'], a: Samples, b: Samples, signal: AbortSignal, onProgress: (progress: MatchProgress) => void): Promise<Piece[] | null> {
     if (Math.min(a.images.length, b.images.length) < MIN_OVERLAP) return null;
 
     const ratio = ratioOf(a.images[0]!);
-    const featuresA = await describeAll(a.images, { kind: 'whole', zoom: 1, dx: 0, dy: 0 }, ratio, signal);
+    const { features: featuresA } = await run({ images: a.images, framing: { kind: 'whole', zoom: 1, dx: 0, dy: 0 }, ratio });
     const total = a.images.length + b.images.length;
     const advance = (percent: number) => onProgress({ percent, received: 0, size: 0, read: total, total, side: 0 });
     const framings = likelyFramings(ratioOf(b.images[0]!), ratio);
@@ -431,11 +297,16 @@ async function findPieces(a: Samples, b: Samples, signal: AbortSignal, onProgres
     let plain: Float32Array[] = [];
     /** Décalage unique, s'il y en a un qui convient à toute la vidéo. */
     let single: Shot | null = null;
+    let compared = 0;
+    const answers = await Promise.all(framings.map(async framing => {
+        const answer = await run({ images: b.images, framing, ratio, against: featuresA });
+        advance(LOADING + READING + (++compared / framings.length) * COMPARING);
+        return answer;
+    }));
     for (const [index, framing] of framings.entries()) {
-        advance(LOADING + READING + (index / framings.length) * COMPARING);
-        const featuresB = await describeAll(b.images, framing, ratio, signal);
+        const { features: featuresB, found } = answers[index]!;
+        const { shift, sure, table } = found!;
         if (index === 0) plain = featuresB;
-        const { shift, sure, table } = await search(featuresA, featuresB, signal);
         tables.push(table);
         if (!sure || framing.zoom < MIN_SINGLE_ZOOM) continue;
         const first = Math.max(0, -shift);
@@ -457,8 +328,8 @@ async function findPieces(a: Samples, b: Samples, signal: AbortSignal, onProgres
     if (shots.length) {
         const exact = await findFraming(featuresA, b, shots, framings, ratio, signal);
         if (exact) {
-            const featuresB = await describeAll(b.images, exact, ratio, signal);
-            const { table } = await search(featuresA, featuresB, signal);
+            const { features: featuresB, found } = await run({ images: b.images, framing: exact, ratio, against: featuresA });
+            const { table } = found!;
             const better = await alignShots(featuresA, featuresB, [table], pauseFrom(0.5), snap, true);
             if (length(better) >= length(shots) * MIN_KEPT) {
                 framings.splice(0, framings.length, exact);
