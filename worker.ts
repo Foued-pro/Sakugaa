@@ -7,9 +7,10 @@
 import next from './.open-next/worker.js';
 import { errorNote } from './lib/error-note';
 import { frameKey, frameResponse, frameStoreKey, frameTime, type FrameStore } from './lib/frame-key';
+import { markRobot } from './lib/robot-visit';
 import { damagedState, ROUTER_STATE } from './lib/router-state';
 import { accountResponse } from './server/accounts';
-import { checkAlerts, isInternal, logRequest, recordHit, saveSnapshot, type AnalyticsEnv } from './server/analytics';
+import { botLabel, checkAlerts, isInternal, isPlainRobot, logRequest, recordHit, saveSnapshot, type AnalyticsEnv } from './server/analytics';
 import { isReady } from './server/env';
 import { currentUser } from './server/session';
 
@@ -120,7 +121,13 @@ async function handle(request: Request, url: URL, env: Env, ctx: Context): Promi
     }
 
     const file = url.pathname.match(FRAME)?.[1];
-    if (file) return (await cachedFrame(url, file, env, ctx)) ?? next.fetch(request, env, ctx);
+    if (file) {
+        const ready = await cachedFrame(url, file, env, ctx);
+        if (ready) return ready;
+        // Un robot reçoit la miniature de Sakugabooru : les extractions du jour sont comptées (voir lib/frame-budget.ts).
+        if (isPlainRobot(request)) return new Response(null, { status: 302, headers: { Location: `/api/proxy/preview/${file.slice(0, 32).toLowerCase()}.jpg`, 'Cache-Control': 'no-store' } });
+        return next.fetch(request, env, ctx);
+    }
 
     const isPage = !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/_next/') && !url.pathname.startsWith('/cdn-cgi/');
     return isPage && env.VERSION?.id ? servePage(request, url, env.VERSION.id, env, ctx) : next.fetch(request, env, ctx);
@@ -139,6 +146,8 @@ const worker = {
             headers.delete(ROUTER_STATE);
             asked = new Request(request, { headers });
         }
+        // Robots, et pages que le site rafraîchit lui-même : aucune image préparée d'avance.
+        if (botLabel(request)) markRobot(ctx);
         let response: Response;
         try {
             response = await handle(asked, url, env, ctx);

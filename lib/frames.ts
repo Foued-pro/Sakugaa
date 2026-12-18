@@ -1,6 +1,7 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { edgeCache, runInBackground } from '@/lib/edge-cache';
 import { frameKey } from '@/lib/frame-key';
+import { isRobotVisit } from '@/lib/robot-visit';
 
 const SITE = 'https://sakugaa.com';
 /** Cloudflare refuse les extractions au-delà d'un certain nombre à la fois. */
@@ -25,7 +26,10 @@ async function prepare(frame: string, self: NonNullable<Env['WORKER_SELF_REFEREN
 export function prepareFrames(frames: string[], visible = 9): void {
     let self: Env['WORKER_SELF_REFERENCE'];
     try {
-        self = (getCloudflareContext().env as unknown as Env).WORKER_SELF_REFERENCE;
+        const { env, ctx } = getCloudflareContext();
+        // Un robot ne descend pas dans la page : rien à préparer pour lui.
+        if (isRobotVisit(ctx)) return;
+        self = (env as unknown as Env).WORKER_SELF_REFERENCE;
     } catch {
         // Hors de Cloudflare : rien à préparer.
     }

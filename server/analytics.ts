@@ -70,6 +70,15 @@ export function botLabel(request: Request): string {
     return '';
 }
 
+/** Aperçu d'un lien partagé (Discord, X…) : demandé par un robot, mais vu par des gens. */
+const LINK_PREVIEW = /discord|twitter|facebookexternalhit|whatsapp|telegram|slack|linkedin|embedly|preview/i;
+
+/** Robot pour qui on ne fabrique pas d'image. Le site lui-même en demande pour ses visiteurs. */
+export function isPlainRobot(request: Request): boolean {
+    const label = botLabel(request);
+    return label !== '' && label !== INTERNAL && !LINK_PREVIEW.test(`${label} ${request.headers.get('user-agent') ?? ''}`);
+}
+
 const country = (request: Request) => (request as Request & { cf?: CfProperties }).cf?.country ?? '';
 const city = (request: Request) => cut((request as Request & { cf?: CfProperties }).cf?.city ?? '', 80);
 
