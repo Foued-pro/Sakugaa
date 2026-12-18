@@ -57,6 +57,7 @@ export default async function ArtistPage({ params, searchParams }: PageProps) {
                         subtitle={style && <p className="text-muted-foreground mt-3 text-lg">Known for: <span className="text-foreground font-medium">{style}</span></p>}
                         basePath={artistHref(tag)}
                         state={state}
+                        withAnime
                         filters={[{ key: 'anime', label: 'Anime', items: facets.series, nameOf: animeName, pageOf: series => ({ href: animeHref(series), label: `All ${animeName(series)} clips` }) }]}
                     />
                 </div>

@@ -32,14 +32,16 @@ const SHOWN = 12;
 const MAX_PAGE = 5000;
 // Sakugabooru accepte 6 étiquettes par recherche : la page, le filtre, le tri, et trois cherchées.
 const MAX_TAGS = 3;
-// Ni opérateur (« rating:e », « order:… »), ni exclusion, ni joker : seulement des étiquettes.
-const PLAIN_TAG = /^[^\s:~*\-][^\s:*]{0,99}$/;
+// Ni exclusion, ni joker : seulement des étiquettes. Les deux-points sont permis (« re:_zero… »),
+// sauf pour les opérateurs de recherche (« rating:e », « order:… »).
+const PLAIN_TAG = /^[^\s~*\-][^\s*]{0,99}$/;
+const OPERATOR = /^(order|rating|date|score|user|id|md5|source|width|height|parent|pool|vote|fav|mpixels|filesize|ext|filetype|status|approver|holds|sub|limit|deleted|duration|tagcount|gentags|arttags|copytags):/;
 
 const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? '';
 
 export function parseListState(params: Params, keys: string[]): ListState {
     const page = Math.min(MAX_PAGE, Math.max(1, parseInt(one(params.page), 10) || 1));
-    const tags = [...new Set(one(params.tags).toLowerCase().split(/[\s,]+/).filter(tag => PLAIN_TAG.test(tag)))].slice(0, MAX_TAGS);
+    const tags = [...new Set(one(params.tags).toLowerCase().split(/[\s,]+/).filter(tag => PLAIN_TAG.test(tag) && !OPERATOR.test(tag)))].slice(0, MAX_TAGS);
     const picks: Record<string, string> = {};
     for (const key of keys) {
         const value = one(params[key]).trim().toLowerCase();
@@ -70,13 +72,15 @@ const CHIP = 'btn-smooth inline-flex items-center gap-1.5 text-xs px-3.5 py-1.5 
 const CHIP_ON = `${CHIP} bg-white text-black border-white`;
 const CHIP_OFF = `${CHIP} bg-card text-muted-foreground border-border hover:border-white/30 hover:text-foreground`;
 
-export async function TagClips({ tag, title, subtitle, basePath, state, filters = [] }: {
+export async function TagClips({ tag, title, subtitle, basePath, state, filters = [], withAnime = false }: {
     tag: string;
     title: React.ReactNode;
     subtitle?: React.ReactNode;
     basePath: string;
     state: ListState;
     filters?: FilterRow[];
+    /** La recherche propose aussi les anime (page d'un animateur). */
+    withAnime?: boolean;
 }) {
     // Seuls les choix proposés sont acceptés dans les filtres.
     const picks: Record<string, string> = {};
@@ -94,6 +98,17 @@ export async function TagClips({ tag, title, subtitle, basePath, state, filters 
     ]);
     const last = total === null ? undefined : Math.max(1, Math.min(MAX_PAGE, Math.ceil(total / PAGE_SIZE)));
     const go = (change: Partial<ListState>) => listHref(basePath, { ...current, page: 1, ...change });
+    const chip = (row: FilterRow, item: Facet) => {
+        const active = item.name === picks[row.key];
+        const rest = { ...picks };
+        if (active) delete rest[row.key];
+        else rest[row.key] = item.name;
+        return (
+            <Link key={item.name} href={go({ picks: rest })} prefetch={false} scroll={false} aria-pressed={active} className={active ? CHIP_ON : CHIP_OFF}>
+                <PendingLabel>{(row.nameOf ?? prettyTag)(item.name)}{active && <X className="w-3 h-3" aria-label="Remove filter" />}</PendingLabel>
+            </Link>
+        );
+    };
 
     return (
         <>
@@ -107,9 +122,9 @@ export async function TagClips({ tag, title, subtitle, basePath, state, filters 
                     basePath={basePath}
                     param="tags"
                     keep={query({ ...current, page: 1 }, false)}
-                    withoutAnime
+                    withoutAnime={!withAnime}
                     own={tag}
-                    placeholder="Search a tag: car, rain, impact frames..."
+                    placeholder={withAnime ? 'Search a tag or anime...' : 'Search a tag: car, fire, impact frames...'}
                 />
             </div>
 
@@ -118,23 +133,19 @@ export async function TagClips({ tag, title, subtitle, basePath, state, filters 
                     const pick = picks[row.key];
                     const shown = row.items.slice(0, SHOWN);
                     if (pick && !shown.some(item => item.name === pick)) shown.push({ name: pick, count: 0 });
-                    const name = row.nameOf ?? prettyTag;
+                    const more = row.items.filter(item => !shown.includes(item));
                     const own = pick && row.pageOf ? row.pageOf(pick) : null;
                     return (
                         <div key={row.key} className="sm:flex gap-4">
                             <p className="w-16 shrink-0 mb-2 sm:mb-0 sm:pt-1.5 text-sm text-muted-foreground">{row.label}</p>
                             <div className="flex flex-wrap items-center gap-2">
-                                {shown.map(item => {
-                                    const active = item.name === pick;
-                                    const rest = { ...picks };
-                                    if (active) delete rest[row.key];
-                                    else rest[row.key] = item.name;
-                                    return (
-                                        <Link key={item.name} href={go({ picks: rest })} prefetch={false} scroll={false} aria-pressed={active} className={active ? CHIP_ON : CHIP_OFF}>
-                                            <PendingLabel>{name(item.name)}{active && <X className="w-3 h-3" aria-label="Remove filter" />}</PendingLabel>
-                                        </Link>
-                                    );
-                                })}
+                                {shown.map(item => chip(row, item))}
+                                {more.length > 0 && (
+                                    <details className="group/more contents">
+                                        <summary className={`${CHIP_OFF} cursor-pointer list-none group-open/more:hidden`}>+{more.length} more</summary>
+                                        {more.map(item => chip(row, item))}
+                                    </details>
+                                )}
                                 {own && (
                                     <Link href={own.href} prefetch={false} className="group inline-flex items-center gap-1 text-xs font-medium text-foreground underline decoration-white/30 underline-offset-4 hover:decoration-white ml-1">
                                         {own.label} <ArrowRight className="w-3 h-3 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />

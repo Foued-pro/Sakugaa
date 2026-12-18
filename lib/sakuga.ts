@@ -104,6 +104,54 @@ export async function getTrendingSeries(tags: string, limit: number): Promise<Tr
         .map(({ tag, name, clip }) => ({ tag, name, clip }));
 }
 
+export const PERIODS = { week: 7, month: 30 } as const;
+export type Period = keyof typeof PERIODS;
+
+export interface Popular {
+    tag: string;
+    /** Somme des notes de ses clips sur la période. */
+    score: number;
+    clips: number;
+    clip: ClipCardData;
+}
+
+const POPULAR_PAGES = { week: 3, month: 6 } as const;
+
+function rank(map: Map<string, Popular>): Popular[] {
+    return [...map.values()].sort((a, b) => b.score - a.score);
+}
+
+/**
+ * Anime et animateurs les plus populaires de la semaine ou du mois : la somme des notes de leurs
+ * clips publiés sur la période. Sakugabooru ne compte pas les vues, la note est ce qui s'en approche.
+ */
+export const getPopular = cache(async (period: Period): Promise<{ series: Popular[]; artists: Popular[] }> => {
+    const tags = `order:score date:>=${daysAgo(PERIODS[period])} ${SAFE_TAGS}`;
+    const pages = await Promise.all(Array.from({ length: POPULAR_PAGES[period] }, (_, i) => getPosts(tags, 100, i + 1, 21_600).catch(() => null)));
+    const series = new Map<string, Popular>();
+    const artists = new Map<string, Popular>();
+    const add = (map: Map<string, Popular>, tag: string, post: SakugabooruPost, types: TagTypes) => {
+        const entry = map.get(tag);
+        // Les clips arrivent triés par note : le premier en vidéo sert de vignette.
+        if (!entry) map.set(tag, { tag, score: post.score, clips: 1, clip: toCard(post, types) });
+        else {
+            entry.score += post.score;
+            entry.clips += 1;
+            if (!entry.clip.isVideo && VIDEO_EXTS.has(post.file_ext)) entry.clip = toCard(post, types);
+        }
+    };
+    for (const page of pages) {
+        for (const post of page?.posts ?? []) {
+            const { seriesTag, tags: postTags } = describe(post, page!.types);
+            if (seriesTag) add(series, seriesTag, post, page!.types);
+            for (const name of postTags) {
+                if (page!.types[name] === 'artist' && name !== 'artist_unknown') add(artists, name, post, page!.types);
+            }
+        }
+    }
+    return { series: rank(series), artists: rank(artists) };
+});
+
 /**
  * Toutes les versions d'un même plan, clip demandé compris. Sakugabooru les relie par
  * « parent » et « enfants », mais le parent est tantôt l'animation terminée, tantôt les
@@ -221,9 +269,13 @@ function ranked(counts: Map<string, number>): Facet[] {
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
 }
 
-/** Animateurs, anime et techniques qui reviennent le plus parmi les 100 meilleurs clips d'une étiquette. */
+const FACET_PAGES = 3;
+
+/** Animateurs, anime et techniques des 300 meilleurs clips d'une étiquette : tous ses clips, pour la plupart des animateurs. */
 export const getFacets = cache(async (tag: string): Promise<TagFacets> => {
-    const { posts, types } = await getPosts(`${tag} order:score`, 100, 1, 21_600);
+    const pages = await Promise.all(Array.from({ length: FACET_PAGES }, (_, i) => getPosts(`${tag} order:score`, 100, i + 1, 21_600).catch(() => null)));
+    const posts = pages.flatMap(page => page?.posts ?? []);
+    const types: TagTypes = Object.assign({}, ...pages.map(page => page?.types ?? {}));
     const animators = new Map<string, number>();
     const series = new Map<string, number>();
     const techniques = new Map<string, number>();

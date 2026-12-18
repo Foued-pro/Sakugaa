@@ -4,7 +4,7 @@ import { BackLink } from '@/components/back-link';
 import { CONTAINER } from '@/components/card-grid';
 import { isPlainList, parseListState, TagClips } from '@/components/tag-clips';
 import { animeHref, animeName } from '@/lib/featured-artists';
-import { getFacets, resolveAnime } from '@/lib/sakuga';
+import { getClips, resolveAnime } from '@/lib/sakuga';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,9 +33,9 @@ export default async function AnimeSeriesPage({ params, searchParams }: PageProp
     if (!resolved) notFound();
 
     const { tag } = resolved;
-    const [facets, state] = await Promise.all([getFacets(tag), searchParams.then(p => parseListState(p, KEYS))]);
+    const [visible, state] = await Promise.all([getClips(tag, 1, 1, 21_600).catch(() => null), searchParams.then(p => parseListState(p, KEYS))]);
     // Aucun clip visible : l'étiquette existe, mais Sakugabooru cache ses clips.
-    if (facets.animators.length + facets.series.length + facets.techniques.length === 0) notFound();
+    if (visible?.length === 0) notFound();
 
     return (
         <main className="min-h-screen bg-background text-foreground">

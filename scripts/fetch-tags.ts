@@ -1,10 +1,13 @@
 import * as fs from 'fs';
 
-interface SourceTag { name: string; count: number; type: number }
+interface SourceTag { id: number; name: string; count: number; type: number }
+interface SourceAlias { name: string; alias_id: number; pending: boolean }
 
 const TAGS = 'public/tags.json';
 const ARTISTS = 'public/artists.json';
 const ANIME = 'public/anime.json';
+const ALIASES = 'public/tag-aliases.json';
+const ALIAS_PAGES = 60;
 const ARTIST_TYPE = 1;
 const ANIME_TYPE = 3;
 
@@ -20,6 +23,25 @@ async function main() {
     const anime = data.filter(t => t.type === ANIME_TYPE && t.count > 0);
     fs.writeFileSync(ANIME, JSON.stringify(anime.map(t => [t.name, t.count])));
     console.log(`✓ ${data.length} tags, ${artists.length} artists and ${anime.length} anime written`);
+    await writeAliases(data).catch(error => console.warn(`⚠ Aliases not refreshed (${error.message})`));
+}
+
+/** Synonymes validés par Sakugabooru (« car » → « vehicle »), pour les suggestions de recherche. */
+async function writeAliases(tags: SourceTag[]) {
+    const byId = new Map(tags.map(t => [t.id, t]));
+    const aliases: Record<string, string> = {};
+    for (let page = 1; page <= ALIAS_PAGES; page++) {
+        const res = await fetch(`https://www.sakugabooru.com/tag_alias.json?page=${page}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const list = await res.json() as SourceAlias[];
+        if (list.length === 0) break;
+        for (const { name, alias_id, pending } of list) {
+            const target = byId.get(alias_id);
+            if (!pending && target && target.count > 0 && target.name !== name) aliases[name] = target.name;
+        }
+    }
+    fs.writeFileSync(ALIASES, JSON.stringify(aliases));
+    console.log(`✓ ${Object.keys(aliases).length} aliases written`);
 }
 
 // Si Sakugabooru est en panne, on garde les listes déjà présentes au lieu de

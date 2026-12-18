@@ -13,6 +13,15 @@ function loadTags() {
     return tagsPromise;
 }
 
+// Synonymes validés par Sakugabooru : « car » mène à « vehicle ».
+let aliasesPromise: Promise<Record<string, string>> | null = null;
+function loadAliases() {
+    aliasesPromise ??= fetch('/tag-aliases.json')
+        .then(res => res.ok ? res.json() as Promise<Record<string, string>> : Promise.reject(new Error(String(res.status))))
+        .catch(() => { aliasesPromise = null; return {}; });
+    return aliasesPromise;
+}
+
 // Les titres d'anime, à écarter quand on cherche à l'intérieur d'une page.
 let animePromise: Promise<Set<string>> | null = null;
 function loadAnime() {
@@ -42,6 +51,8 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
     const [pending, startTransition] = useTransition();
     const [value, setValue] = useState('');
     const [suggestions, setSuggestions] = useState<string[]>([]);
+    // Le synonyme tapé, affiché à côté de l'étiquette qu'il désigne.
+    const [hints, setHints] = useState<Record<string, string>>({});
     const [selected, setSelected] = useState(-1);
     const tagsKey = tags.join(' ');
     const [prevTagsKey, setPrevTagsKey] = useState(tagsKey);
@@ -84,19 +95,36 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
         const query = next.trim().toLowerCase().replace(/\s+/g, '_');
         latest.current = query;
         if (query.length < 2) return setSuggestions([]);
-        const [all, anime] = await Promise.all([loadTags(), withoutAnime ? loadAnime() : null]);
+        const [all, aliases, anime] = await Promise.all([loadTags(), loadAliases(), withoutAnime ? loadAnime() : null]);
         if (latest.current !== query) return;
+
+        const allowed = (tag: string) => !tags.includes(tag) && tag !== own && !anime?.has(tag);
+        // Synonymes : l'exact d'abord (« car »), puis ceux qui commencent pareil.
+        const viaAlias: Record<string, string> = {};
+        for (const [alias, target] of Object.entries(aliases)) {
+            if (alias.startsWith(query) && allowed(target) && (!viaAlias[target] || alias === query)) viaAlias[target] = alias;
+        }
+        const exactAlias = aliases[query];
 
         // La liste est triée par popularité : on peut s'arrêter aux premiers résultats.
         const starts: string[] = [];
         const contains: string[] = [];
         for (const tag of all) {
-            if (tags.includes(tag) || tag === own || anime?.has(tag)) continue;
+            if (!allowed(tag)) continue;
             if (tag.startsWith(query)) starts.push(tag);
             else if (contains.length < 8 && tag.includes(query)) contains.push(tag);
             if (starts.length === 8) break;
         }
-        setSuggestions([...starts, ...contains].slice(0, 8));
+        const ordered = [
+            ...(starts[0] === query ? [query] : []),
+            ...(exactAlias && allowed(exactAlias) ? [exactAlias] : []),
+            ...starts,
+            ...Object.keys(viaAlias),
+            ...contains,
+        ];
+        const list = [...new Set(ordered)].slice(0, 8);
+        setHints(Object.fromEntries(list.filter(tag => viaAlias[tag] && !tag.startsWith(query)).map(tag => [tag, viaAlias[tag]!])));
+        setSuggestions(list);
     };
 
     const onKeyDown = (e: React.KeyboardEvent) => {
@@ -131,7 +159,7 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
                     placeholder={placeholder}
                     className="w-full pl-12 pr-24 py-3.5 bg-card border border-border focus:border-white/35 focus:shadow-[0_0_0_4px_rgba(255,255,255,0.05),0_14px_34px_-10px_rgba(0,0,0,0.8)] rounded-full text-base text-foreground placeholder:text-muted-foreground focus:outline-none transition-[border-color,box-shadow] duration-300"
                     value={value}
-                    onFocus={() => { void loadTags(); if (withoutAnime) void loadAnime(); }}
+                    onFocus={() => { void loadTags(); void loadAliases(); if (withoutAnime) void loadAnime(); }}
                     onChange={(e) => onChange(e.target.value)}
                     onKeyDown={onKeyDown}
                     onBlur={() => setSuggestions([])}
@@ -160,6 +188,7 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
                             >
                                 <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
                                 {tag.replace(/_/g, ' ')}
+                                {hints[tag] && <span className="text-xs text-muted-foreground">({hints[tag]!.replace(/_/g, ' ')})</span>}
                             </li>
                         ))}
                     </ul>
