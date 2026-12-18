@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CONTAINER } from "@/components/card-grid";
+import { KofiLink } from "@/components/kofi";
 
 export function Footer() {
     return (
@@ -16,9 +17,9 @@ export function Footer() {
                     <Link href="/contact" className="hover:text-foreground transition-colors">Contact</Link>
                     <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy</Link>
                     <Link href="/legal" className="hover:text-foreground transition-colors">Legal</Link>
-                    <a href="https://ko-fi.com/foufouadi" target="_blank" rel="noopener noreferrer" className="hover:text-foreground transition-colors">Support</a>
                     <a href="https://www.tiktok.com/@sakugaa" target="_blank" rel="noopener noreferrer" className="hover:text-foreground transition-colors">TikTok</a>
                     <a href="https://github.com/foufouadi/sakugaa" target="_blank" rel="noopener noreferrer" className="hover:text-foreground transition-colors">GitHub</a>
+                    <KofiLink />
                 </nav>
             </div>
         </footer>

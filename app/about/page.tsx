@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { KofiCard } from "@/components/kofi";
 
 export const metadata: Metadata = {
     title: "About",
@@ -49,12 +50,10 @@ export default function AboutPage() {
                             on <a href="https://www.tiktok.com/@sakugaa" target="_blank" rel="noopener noreferrer" className={link}>TikTok</a>.
                             The code is on <a href="https://github.com/foufouadi/sakugaa" target="_blank" rel="noopener noreferrer" className={link}>GitHub</a>.
                         </p>
-                        <p>
-                            I&apos;m a student and I pay for the server myself. If you like the site and want to help, you
-                            can <a href="https://ko-fi.com/foufouadi" target="_blank" rel="noopener noreferrer" className={link}>buy me a coffee on Ko-fi</a>.
-                        </p>
                         <p className="text-base font-semibold text-foreground">Foued</p>
                     </div>
+
+                    <KofiCard />
 
                     <p className="mt-14 pt-6 border-t border-border max-w-2xl text-sm text-muted-foreground">
                         The clips belong to their studios and rights holders. <Link href="/legal" className={link}>Legal notice</Link>
