@@ -1,4 +1,14 @@
 User-agent: *
 Allow: /
 
+# Robots d'outils SEO : ils ne donnent aucune visibilité et coûtent du calcul.
+User-agent: AhrefsBot
+User-agent: AhrefsSiteAudit
+User-agent: SemrushBot
+User-agent: MJ12bot
+User-agent: DotBot
+User-agent: BLEXBot
+User-agent: DataForSeoBot
+Disallow: /
+
 Sitemap: https://sakugaa.com/sitemap.xml
