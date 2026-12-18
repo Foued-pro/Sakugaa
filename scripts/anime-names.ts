@@ -66,12 +66,23 @@ async function fetchCounts(anime: [string, number][]): Promise<Counts> {
     return counts;
 }
 
+/** Le même titre japonais s'écrit de plusieurs façons : « yarou », « yarō » ou « yaro », « wo » ou « o ». */
+const looseKey = (text: string) => nameKey(text.replace(/\([^)]*\)/g, ' '))
+    .replace(/ou|oo/g, 'o').replace(/uu/g, 'u').replace(/\bwo\b/g, 'o').replace(/\bha\b/g, 'wa').replace(/\bhe\b/g, 'e').replace(/ /g, '');
+
 /** Rattache chaque fiche à l'étiquette qui porte l'un de ses noms, puis lui donne tous les autres. */
-function attach(labels: Label[], anime: [string, number][]): Record<string, string[]> {
+function attach(labels: Label[], anime: [string, number][], before: Record<string, string[]>): Record<string, string[]> {
     const own = new Map<string, string>();
     // Du plus au moins de clips : « jujutsu_kaisen_series » (tout) passe avant « jujutsu_kaisen » (une saison).
     for (const [tag] of anime) {
         for (const key of [nameKey(tag), nameKey(tag.replace(/_series$/, ''))]) if (!own.has(key)) own.set(key, tag);
+    }
+    const loose = new Map<string, string>();
+    for (const [tag] of anime) {
+        for (const name of [tag, tag.replace(/_series$/, '')]) {
+            const key = looseKey(name);
+            if (key.length >= 6 && !loose.has(key)) loose.set(key, tag);
+        }
     }
     const exact = new Set(anime.map(([tag]) => nameKey(tag)));
     const clips = new Map(anime);
@@ -89,13 +100,19 @@ function attach(labels: Label[], anime: [string, number][]): Record<string, stri
         if (force || !known || clips.get(tag)! > clips.get(known.tag)!) best.set(key, { tag, text });
     };
     for (const texts of items.values()) {
-        const tags = [...new Set(texts.map(text => own.get(nameKey(text))).filter((tag): tag is string => Boolean(tag)))];
+        const found = (tagOf: (text: string) => string | undefined) => [...new Set(texts.map(tagOf).filter((tag): tag is string => Boolean(tag)))];
+        const same = found(text => own.get(nameKey(text)));
+        const tags = same.length ? same : found(text => loose.get(looseKey(text)));
         const tag = tags.sort((a, b) => clips.get(b)! - clips.get(a)!)[0];
         if (tag) for (const text of texts) offer(text, tag);
     }
     for (const [tag, texts] of Object.entries(EXTRA)) {
         if (!clips.has(tag)) console.warn(`⚠ ${tag}: unknown tag in anime-names-extra.json`);
         else for (const text of texts) offer(text, tag, true);
+    }
+    // Wikidata oublie parfois des réponses : un nom déjà connu reste, sauf s'il a changé d'anime.
+    for (const [tag, texts] of Object.entries(before)) {
+        if (clips.has(tag)) for (const text of texts) if (!best.has(nameKey(text))) offer(text, tag);
     }
     const names: Record<string, string[]> = {};
     for (const [, { tag, text }] of best) (names[tag] ??= []).push(text);
@@ -112,7 +129,9 @@ async function main() {
     const counts = countsFile ? read<Counts>(countsFile) : await fetchCounts(all);
     const hidden = all.map(([tag]) => tag).filter(tag => counts[tag]?.[1] === 0).sort();
     const anime = all.filter(([tag]) => !hidden.includes(tag));
-    const names = attach(labelsFile ? read<Label[]>(labelsFile) : await fetchLabels(), anime);
+    const labels = labelsFile ? read<Label[]>(labelsFile) : await fetchLabels();
+    if (process.env.SAVE_LABELS) fs.writeFileSync(process.env.SAVE_LABELS, JSON.stringify(labels));
+    const names = attach(labels, anime, read('data/anime-names.json'));
     fs.writeFileSync('data/hidden-anime.json', `${JSON.stringify(hidden, null, 1)}\n`);
     fs.writeFileSync('data/anime-names.json', `{\n${Object.entries(names).map(([tag, list]) => `${JSON.stringify(tag)}:${JSON.stringify(list)}`).join(',\n')}\n}\n`);
     console.log(`✓ ${Object.values(names).flat().length} names for ${Object.keys(names).length} anime, ${hidden.length} hidden`);

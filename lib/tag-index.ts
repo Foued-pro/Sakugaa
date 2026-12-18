@@ -271,9 +271,11 @@ const AHEAD = 2.5;
 function keyword(index: TagIndex, words: string[], ok: (kind: TagKind) => boolean = () => true): Entry | undefined {
     if (!words.every(word => word.length >= (NO_SPACES.test(word) ? 2 : 3)) || words.every(word => SCENE.has(word) || SMALL.has(word))) return undefined;
     const tests = words.map(word => NO_SPACES.test(word) ? (key: string) => key.includes(word) : (key: string) => ` ${key} `.includes(` ${word} `));
+    // Plusieurs mots qui se suivent suffisent, même dans un long titre : « bunny girl senpai ».
+    const phrase = words.length > 1 ? words.join(' ') : '\n';
     const best = new Map<Entry, number>();
     for (const { key, entry } of [...index.tags, ...index.others]) {
-        if (entry[1] === 't' || !ok(entry[1]) || !tests.every(test => test(key)) || key.split(' ').filter(word => !SMALL.has(word)).length > TITLE_WORDS) continue;
+        if (entry[1] === 't' || !ok(entry[1]) || !tests.every(test => test(key)) || (!key.includes(phrase) && !key.startsWith(`${words[0]} `) && key.split(' ').filter(word => !SMALL.has(word)).length > TITLE_WORDS)) continue;
         const root = entry[1] === 's' ? index.byName.get(familyOf(index.parts, entry[0])?.root ?? '') ?? wholeSeries(index.byName, entry) : entry;
         // Le compte du nom trouvé, pas de toute sa série : un film de Naruto ne fait pas de « rock » un mot de Naruto.
         best.set(root, Math.max(best.get(root) ?? 0, entry[2]));
@@ -283,7 +285,7 @@ function keyword(index: TagIndex, words: string[], ok: (kind: TagKind) => boolea
     const base = first[0][0].replace(/_series$/, '');
     // « dragon_ball_super » n'est pas un concurrent de « dragon_ball ».
     const rival = others.find(([entry]) => !entry[0].startsWith(base));
-    return first[1] >= (rival ? Math.max(KNOWN, rival[1] * AHEAD) : KNOWN_ALONE) ? first[0] : undefined;
+    return first[1] >= (rival ? Math.max(KNOWN, rival[1] * AHEAD) : words.length > 1 ? 2 : KNOWN_ALONE) ? first[0] : undefined;
 }
 
 /** Les mots restants désignent ensemble un nom, ou chacun le sien : « nakamura titan ». Tous, sinon aucun. */
