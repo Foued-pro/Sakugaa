@@ -8,6 +8,7 @@ import hiddenAnime from '@/data/hidden-anime.json';
 import { cachedFetch } from '@/lib/edge-cache';
 import { prettyTag } from '@/lib/pretty-tag';
 import { frameUrl, imageUrl, videoUrl } from '@/lib/proxy';
+import { isFirstSeason, isSeasonTag, seasonOf } from '@/lib/season';
 import { drawingStage } from '@/lib/stage';
 import type { ArtistTag, ClipCardData, ClipDetail, ClipVersion, SakugabooruPost, TagType } from '@/app/type/sakugabooru';
 
@@ -29,6 +30,9 @@ export const PAGE_SIZE = 18;
 export const SAFE_TAGS = 'rating:s -production_materials';
 
 type TagTypes = Record<string, TagType>;
+
+/** Pages de 100 clips lues, au plus, pour trouver la première saison. */
+const FIRST_SEASON_PAGES = 12;
 
 async function api<T>(path: string, params: Record<string, string | number>, revalidate: number): Promise<T> {
     const query = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
@@ -78,7 +82,36 @@ function toCard(post: SakugabooruPost, types: TagTypes): ClipCardData {
     };
 }
 
-export async function getClips(tags = '', page = 1, limit = PAGE_SIZE, revalidate = 300) {
+/** « my_hero_academia season:2 » → les clips dont la source dit « (S2 ». Sakugabooru n'accepte qu'un seul filtre de source. */
+function splitSeason(tags: string): { season: number | null; others: string } {
+    const list = tags.split(' ').filter(Boolean);
+    const season = list.find(isSeasonTag);
+    return { season: season ? seasonOf(season) : null, others: list.filter(tag => !isSeasonTag(tag.replace(/^-/, ''))).join(' ') };
+}
+
+const withSource = (others: string, season: number) => `${others} source:*(S${season}*`;
+
+/** Première saison : rien ne la marque, on garde donc les épisodes où aucune autre saison n'est écrite. Null si l'anime n'en marque aucune : il n'a alors qu'une saison. */
+const getFirstSeason = cache(async (others: string) => {
+    const marked = await getClipCount(withSource(others, 2));
+    if (!marked) return null;
+    const total = await getClipCount(`${others} source:#*`) ?? 0;
+    const pages = Math.min(FIRST_SEASON_PAGES, Math.ceil(total / 100));
+    const results = await Promise.all(Array.from({ length: pages }, (_, i) => getPosts(`${others} source:#*`, 100, i + 1, 21_600)));
+    return {
+        posts: results.flatMap(result => result.posts).filter(post => isFirstSeason(post.source ?? '')),
+        types: Object.assign({}, ...results.map(result => result.types)) as TagTypes,
+    };
+});
+
+export async function getClips(tags = '', page = 1, limit = PAGE_SIZE, revalidate = 300): Promise<ClipCardData[]> {
+    const { season, others } = splitSeason(tags);
+    if (season === 1) {
+        const first = await getFirstSeason(others);
+        if (first) return first.posts.slice((page - 1) * limit, page * limit).map(p => toCard(p, first.types));
+        return getClips(others, page, limit, revalidate);
+    }
+    if (season) return getClips(withSource(others, season), page, limit, revalidate);
     const { posts, types } = await getPosts(tags, limit, page, revalidate);
     return posts.map(p => toCard(p, types));
 }
@@ -262,6 +295,9 @@ export async function getTopSeries(limit: number): Promise<ArtistTag[]> {
 
 /** Nombre exact de clips d'une recherche (l'API JSON ne le donne pas, la version XML oui). */
 export async function getClipCount(tags: string): Promise<number | null> {
+    const { season, others } = splitSeason(tags);
+    if (season && season > 1) return getClipCount(withSource(others, season));
+    if (season) return (await getFirstSeason(others).catch(() => null))?.posts.length ?? getClipCount(others);
     try {
         const query = new URLSearchParams({ tags, limit: '1' });
         const res = await cachedFetch(`${API}/post.xml?${query}`, 3600, { headers: HEADERS });

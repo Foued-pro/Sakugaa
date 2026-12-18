@@ -5,6 +5,7 @@ import { Pagination } from '@/components/pagination';
 import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
 import { TagSearch } from '@/components/tag-search';
 import { TrackEmpty } from '@/components/page-views';
+import { isSeasonTag } from '@/lib/season';
 import { getClipCount, getClips, PAGE_SIZE } from '@/lib/sakuga';
 
 /** Ce que l'adresse demande : page, tri et étiquettes cherchées. */
@@ -30,7 +31,7 @@ const one = (value: string | string[] | undefined) => (Array.isArray(value) ? va
 
 export function parseListState(params: Params): ListState {
     const page = Math.min(MAX_PAGE, Math.max(1, parseInt(one(params.page), 10) || 1));
-    const tags = [...new Set(one(params.tags).toLowerCase().split(/[\s,]+/).filter(tag => PLAIN_TAG.test(tag) && !OPERATOR.test(tag.replace(/^-/, ''))))].slice(0, MAX_TAGS);
+    const tags = [...new Set(one(params.tags).toLowerCase().split(/[\s,]+/).filter(tag => isSeasonTag(tag) || PLAIN_TAG.test(tag) && !OPERATOR.test(tag.replace(/^-/, ''))))].slice(0, MAX_TAGS);
     return { page, sort: one(params.sort) === 'new' ? 'new' : 'best', tags };
 }
 

@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { isSeasonTag } from "@/lib/season";
 import { loadTagIndex, searchQuery, understand } from "@/lib/tag-index";
 import { track, trackSearch } from "@/lib/track";
 
@@ -17,7 +18,7 @@ export function EmptySearch({ query }: { query: string }) {
         void loadTagIndex().then(index => {
             if (left) return;
             const found = understand(index, query.replace(/_/g, ' '));
-            const better = !/(^| )-/.test(query) && found.tags.join(' ') !== query && found.tags.every(tag => index.byName.has(tag));
+            const better = !/(^| )-/.test(query) && found.tags.join(' ') !== query && found.tags.every(tag => index.byName.has(tag) || isSeasonTag(tag));
             if (better) {
                 trackSearch(query, found.tags);
                 router.replace(`/animations?${searchQuery('search', found)}`);

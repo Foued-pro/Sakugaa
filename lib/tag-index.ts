@@ -5,6 +5,7 @@
  * noms des anime (« Attack on Titan », « AoT » pour shingeki_no_kyojin).
  */
 import { nameKey } from '@/lib/name-key';
+import { askedSeason, seasonNames, seasonTag, type Season } from '@/lib/season';
 import { buildTypoIndex, closest, type TypoIndex } from '@/lib/typos';
 
 export type TagKind = 'a' | 's' | 't';
@@ -117,8 +118,11 @@ export function suggest(index: TagIndex, text: string, allowed: (name: string, k
         if (starts.length === limit) break;
     }
     const exact = index.byKey.get(query);
-    // Rien ne correspond : c'est peut-être une faute de frappe.
+    // Rien ne correspond : une saison (« jjk season 2 »), ou une faute de frappe.
     if (!starts.length && !contains.length && !via.size) {
+        const [only, ...others] = askedSeason(query) ? understand(index, text).tags : [];
+        const season = only && !others.length ? index.byName.get(only) : undefined;
+        if (season && ok(season)) return [{ name: season[0], kind: season[1], count: season[2] }];
         return closest(typosOf(index), query, limit, ok).map(([name, kind, count]) => ({ name, kind, count }));
     }
     const byCount = [...via.keys()].sort((a, b) => b[2] - a[2]);
@@ -177,6 +181,19 @@ function split(index: TagIndex, words: string[], typos: boolean) {
     return { found, missed };
 }
 
+/** Étiquettes d'une saison : la sienne si elle existe, sinon l'anime et « season:2 », cherchée dans la source des clips. */
+function seasonTags(index: TagIndex, anime: string, season: Season): string[] | null {
+    const base = anime.replace(/_series$/, '');
+    const tagOf = (n: Season) => seasonNames(base, n).find(name => index.byName.get(name)?.[1] === 's');
+    const own = tagOf(season);
+    if (own) return [own];
+    if (season === 'final') return null;
+    const main = index.byName.has(base) ? base : anime;
+    // Les saisons suivantes ont leur étiquette : le nom seul est donc la première.
+    if (season === 1 && main === base && tagOf(2)) return [base];
+    return [main, seasonTag(season)];
+}
+
 /**
  * Découpe ce que le visiteur a tapé en étiquettes connues :
  * « yutaka nakamura attack on titan » → yutaka_nakamura, shingeki_no_kyojin_series.
@@ -187,6 +204,14 @@ export function understand(index: TagIndex, text: string, picked = false): Under
     const named = index.byName.get(typed);
     const whole = named ? (picked ? named : wholeSeries(index.byName, named)) : index.byKey.get(nameKey(text));
     if (whole) return { tags: [whole[0]], missed: '', otherAnime: [] };
+
+    const asked = picked ? null : askedSeason(nameKey(text));
+    if (asked?.rest) {
+        const rest = understand(index, asked.rest);
+        const anime = rest.tags.find(tag => index.byName.get(tag)?.[1] === 's');
+        const found = anime && seasonTags(index, anime, asked.season);
+        if (found) return { ...rest, tags: rest.tags.flatMap(tag => tag === anime ? found : [tag]), ...(rest.typed && { typed: text.trim() }) };
+    }
 
     const words = nameKey(text).split(' ').filter(Boolean);
     const exact = split(index, words, false);

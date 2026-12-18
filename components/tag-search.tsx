@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Minus, Search, X } from "lucide-react";
 import { TrackEmpty } from "@/components/page-views";
+import { nameKey } from "@/lib/name-key";
+import { askedSeason, isSeasonTag } from "@/lib/season";
 import { trackSearch } from "@/lib/track";
 import { KIND_LABEL, loadTagIndex, searchQuery, suggest, toTag, understand, type Suggestion } from "@/lib/tag-index";
 
@@ -20,12 +22,14 @@ interface TagSearchProps {
     withoutAnime?: boolean;
     /** Étiquette de la page elle-même, jamais proposée. */
     own?: string;
+    /** Explique comment choisir une saison, quand un anime est affiché. */
+    seasonHint?: boolean;
     placeholder?: string;
 }
 
-const label = (tag: string) => tag.replace(/^-/, '').replace(/_/g, ' ');
+const label = (tag: string) => tag.replace(/^-/, '').replace(/^season:/, 'season ').replace(/_/g, ' ');
 
-export function TagSearch({ tags, basePath = '/animations', param = 'search', keep = {}, withoutAnime = false, own, placeholder = 'Search animator, series...' }: TagSearchProps) {
+export function TagSearch({ tags, basePath = '/animations', param = 'search', keep = {}, withoutAnime = false, own, seasonHint = false, placeholder = 'Search animator, series...' }: TagSearchProps) {
     const router = useRouter();
     const [pending, startTransition] = useTransition();
     const [value, setValue] = useState('');
@@ -67,7 +71,10 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
         reset();
         if (!toTag(text).replace(/^-+/, '')) return;
         const index = await loadTagIndex();
-        const found = understand(index, text, picked);
+        // « season 2 » tout court : celle de l'anime déjà affiché.
+        const shown = own ?? tags.find(tag => index.byName.get(tag)?.[1] === 's');
+        const onlySeason = shown && askedSeason(nameKey(text))?.rest === '';
+        const found = understand(index, onlySeason ? `${shown.replace(/_/g, ' ')} ${text}` : text, picked);
         const { tags: typed, missed, otherAnime } = found;
         // Le texte tapé, même quand une suggestion a été choisie.
         trackSearch(value.trim() || text, typed);
@@ -80,7 +87,7 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
         const added = typed.filter(tag => !(withoutAnime && isOwn(tag)) && tag !== own && !tags.includes(tag) && !tags.includes(`-${tag}`));
         if (!added.length && !missed) return;
         // Un clip n'appartient qu'à un seul anime : le nouveau remplace l'ancien.
-        const kept = added.some(isAnime) ? tags.filter(tag => !isAnime(tag)) : tags;
+        const kept = added.some(isAnime) ? tags.filter(tag => !isAnime(tag) && !isSeasonTag(tag)) : tags.filter(tag => !isSeasonTag(tag) || !added.some(isSeasonTag));
         go([...kept, ...added], missed, otherAnime, found.typed);
     };
 
@@ -179,6 +186,7 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
                                     <button
                                         type="button"
                                         onClick={() => toggle(tag)}
+                                        disabled={isSeasonTag(tag)}
                                         aria-pressed={excluded}
                                         aria-label={excluded ? `Include ${label(tag)} again` : `Exclude ${label(tag)}`}
                                         title={excluded ? 'Click to include it again' : 'Click to exclude it'}
@@ -204,7 +212,7 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
                             </button>
                         )}
                     </div>
-                    <p className="text-xs text-muted-foreground">Click a tag to exclude it.</p>
+                    <p className="text-xs text-muted-foreground">Click a tag to exclude it.{seasonHint && ' For one season, search “season 1”.'}</p>
                 </div>
             )}
         </div>

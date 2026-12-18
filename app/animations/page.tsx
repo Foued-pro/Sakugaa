@@ -9,6 +9,7 @@ import { TagSearch } from '@/components/tag-search';
 import { TrackEmpty } from '@/components/page-views';
 import { EmptySearch } from '@/components/empty-search';
 import { animeHref, artistHref } from '@/lib/featured-artists';
+import { isSeasonTag, seasonOf } from '@/lib/season';
 import { getClipCount, getClips, PAGE_SIZE, prettyTag, resolveAnime, resolveArtist } from '@/lib/sakuga';
 
 export const dynamic = 'force-dynamic';
@@ -69,18 +70,20 @@ async function Results({ tags, page, anime }: { tags: string[]; page: number; an
     const last = total === null ? undefined : Math.max(1, Math.min(5000, Math.ceil(total / PAGE_SIZE)));
 
     if (clips.length === 0) {
-        const wanted = tags.filter(tag => !tag.startsWith('-'));
+        const season = tags.find(isSeasonTag);
+        const wanted = tags.filter(tag => !tag.startsWith('-') && !isSeasonTag(tag));
         return (
             <div className="text-center py-24">
                 {page === 1 && (anime.length > 1 ? <TrackEmpty query={tags.join(' ')} /> : <EmptySearch query={tags.join(' ')} />)}
                 <h2 className="text-2xl font-bold text-foreground mb-2">No clips found</h2>
                 <p className="text-muted-foreground mb-8">
                     {page > 1 ? 'You have reached the end of this list.'
+                        : season && anime.length === 1 ? `Sakugabooru doesn't say which clips are from season ${seasonOf(season)}. You can see them all together:`
                         : anime.length > 1 ? 'A clip belongs to one anime only. Pick one:'
                             : wanted.length > 1 ? 'No clip has all of these at once. Try one:'
                                 : 'Try another spelling, or pick a suggestion while typing.'}
                 </p>
-                {page === 1 && wanted.length > 1 && (
+                {page === 1 && (wanted.length > 1 || season) && (
                     <div className="mb-8 flex flex-wrap justify-center gap-2.5">
                         {(anime.length > 1 ? anime : wanted).map(tag => (
                             <Link key={tag} href={listHref([tag])} prefetch={false} className="btn-smooth text-sm px-4 py-2 rounded-full font-medium border bg-card text-foreground border-border hover:border-white/30">
@@ -121,7 +124,7 @@ export default async function AnimationsPage({ searchParams }: PageProps) {
                                 {subject || 'Explore clips'}
                             </h1>
                         </div>
-                        <TagSearch tags={tags} />
+                        <TagSearch tags={tags} seasonHint={anime.length === 1 && !tags.some(isSeasonTag)} />
                     </div>
 
                     <div className="flex flex-wrap gap-2.5 items-center mt-1">
