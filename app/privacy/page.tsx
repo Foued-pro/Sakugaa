@@ -27,9 +27,8 @@ export default function PrivacyPage() {
                 </p>
                 <p>
                     I only look at the totals, to see what people enjoy and what makes them leave. The details are deleted after
-                    30 days and the general numbers after three months. I don&apos;t sell any of it, and since
-                    the <a href="https://github.com/foufouadi/sakugaa" target="_blank" rel="noopener noreferrer" className={legalLink}>code is public</a>, you
-                    can check for yourself.
+                    30 days and the general numbers after three months. The <a href="https://github.com/foufouadi/sakugaa" target="_blank" rel="noopener noreferrer" className={legalLink}>code is
+                    public</a> if you want to see how it works.
                 </p>
                 <p>
                     If you&apos;d rather not be counted, you can turn it off here and nothing changes for you on the site. It will only keep
@@ -66,7 +65,9 @@ export default function PrivacyPage() {
             <LegalSection title="If you write to me">
                 <p>
                     Messages from the contact page arrive in my mailbox with the name and email address you typed. I use
-                    them to answer you and I don&apos;t keep them longer than I need to.
+                    them to answer you and I don&apos;t keep them longer than I need to. If you&apos;d rather not give your email, you can also
+                    open an <a href="https://github.com/foufouadi/sakugaa/issues" target="_blank" rel="noopener noreferrer" className={legalLink}>issue on GitHub</a>, but
+                    everyone can read those.
                 </p>
             </LegalSection>
 
@@ -76,7 +77,7 @@ export default function PrivacyPage() {
                     browser connects to their servers when you play one. Google takes care of the sign-in and of my
                     mailbox. Some of these companies may handle data outside Europe, for example in the United States.
                 </p>
-                <p>There are no ads on Sakugaa and I don&apos;t sell your data to anyone.</p>
+                <p>There are no ads on Sakugaa, and nothing is sold.</p>
             </LegalSection>
 
             <LegalSection title="Your rights">
