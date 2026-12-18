@@ -9,13 +9,14 @@
  *   blob2   chemin
  *   blob3   détail : recherche tapée, note d'erreur
  *   blob4   pays
- *   blob5   robot (vide pour un humain)
+ *   blob5   robot (vide pour un humain, « internal » quand le site s'appelle lui-même)
  *   blob6   empreinte du visiteur (pages vues et événements)
  *   blob7   site d'où vient le visiteur
  *   blob8   titre de la page
  *   double1 code de réponse (requêtes)
  */
-import type { AccountEnv } from './env';
+import { isReady, type AccountEnv } from './env';
+import { currentUser } from './session';
 
 export interface AnalyticsDataset {
     writeDataPoint(point: { indexes?: string[]; blobs?: string[]; doubles?: number[] }): void;
@@ -36,8 +37,20 @@ const NAMED_BOT = /([a-z0-9_.-]*(?:bot|crawler|spider)[a-z0-9_.-]*)/i;
 const DATASET = 'sakugaa';
 const cut = (text: string, length: number) => text.slice(0, length);
 
+const INTERNAL = 'internal';
+/** Moteurs de recherche reconnus par Cloudflare (Google, Bing…) : bienvenus, et ils se limitent eux-mêmes. */
+const SEARCH_ENGINE = '(Search Engine Crawler)';
+
+/** Appel du site à lui-même (miniatures, pages rafraîchies) : Cloudflare ajoute toujours une adresse aux visites venues de l'extérieur. */
+export const isInternal = (request: Request) => !request.headers.has('cf-connecting-ip');
+
+/** Les visites de l'admin ne comptent pas. Sans cookie de session, aucune lecture de la base. */
+const isAdmin = async (request: Request, env: AnalyticsEnv) =>
+    isReady(env) && Boolean((await currentUser(request, env).catch(() => null))?.admin);
+
 /** Vide pour un humain ; sinon, de quel robot il s'agit. */
 export function botLabel(request: Request): string {
+    if (isInternal(request)) return INTERNAL;
     const cf = (request as Request & { cf?: CfProperties }).cf;
     const agent = request.headers.get('user-agent') ?? '';
     if (!agent) return 'no user-agent';
@@ -61,7 +74,9 @@ export function requestKind(request: Request, url: URL): RequestKind {
 }
 
 /** Une requête vue par le Worker. Les miniatures sont regroupées : leur nom n'apprend rien. */
-export function logRequest(env: AnalyticsEnv, request: Request, url: URL, status: number, note = '') {
+export async function logRequest(env: AnalyticsEnv, request: Request, url: URL, status: number, note = ''): Promise<void> {
+    // Une erreur reste une erreur, même vue par l'admin.
+    if (status < 500 && !note && await isAdmin(request, env)) return;
     const kind = requestKind(request, url);
     const path = kind === 'frame' ? '/api/frame/*' : cut(url.pathname, 200);
     env.ANALYTICS?.writeDataPoint({
@@ -102,6 +117,7 @@ export async function recordHit(request: Request, env: AnalyticsEnv): Promise<Re
     let body: { path?: unknown; title?: unknown; ref?: unknown; event?: unknown; detail?: unknown };
     try { body = JSON.parse(raw); } catch { return done; }
     if (typeof body.path !== 'string' || !body.path.startsWith('/')) return done;
+    if (await isAdmin(request, env)) return done;
 
     const address = new URL(body.path, 'https://sakugaa.com');
     const event = typeof body.event === 'string' && EVENTS.has(body.event) ? body.event : null;
@@ -240,6 +256,7 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
     const daily = new Map(list.map(d => [d, { day: d, visitors: 0, views: 0, humans: 0, bots: 0, humanErrors: 0, botErrors: 0, accounts: 0, comments: 0, favorites: 0 }]));
     const bots = new Map<string, number>();
     for (const row of requests) {
+        if (row.bot === INTERNAL) continue;
         const entry = daily.get(dayOf(row.day));
         const human = !row.bot;
         const failed = n(row.failed) === 1;
@@ -310,10 +327,12 @@ const ALERT_PAUSE = 6 * 3_600;
 /** Au-delà, une erreur chez les vrais visiteurs mérite un mail. */
 const HUMAN_ERRORS = 10;
 const HUMAN_ERROR_RATE = 0.05;
-/** Afflux : au moins ce nombre de requêtes en 15 minutes, et 8 fois la moyenne de la journée. */
+/** Afflux : au moins ce nombre de requêtes en 15 minutes, et 8 fois la moyenne de la veille. */
 const SURGE_MIN = 3_000;
 const SURGE_FACTOR = 8;
-/** Requêtes coupées pour calcul dépassé en 15 minutes. */
+/** Sans 2 heures de données, la moyenne ne veut rien dire : pas d'alerte. */
+const SURGE_HISTORY = 8;
+/** Requêtes coupées par Cloudflare en 15 minutes (calcul ou mémoire). */
 const CPU_KILLS = 40;
 
 /** Toutes les 15 minutes : un mail s'il se passe quelque chose d'anormal, au plus un toutes les 6 heures par sujet. */
@@ -322,14 +341,15 @@ export async function checkAlerts(env: AnalyticsEnv): Promise<void> {
     const recent = `index1 = 'req' AND timestamp > NOW() - INTERVAL '15' MINUTE`;
     const [now15, day, failing, cloud] = await Promise.all([
         sql(env, `SELECT blob5 AS bot, double1 >= 500 AS failed, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${recent} GROUP BY bot, failed`),
-        sql(env, `SELECT SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND timestamp > NOW() - INTERVAL '1' DAY`),
+        sql(env, `SELECT toStartOfInterval(timestamp, INTERVAL '15' MINUTE) AS slot, blob5 AS bot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND timestamp > NOW() - INTERVAL '1' DAY AND timestamp <= NOW() - INTERVAL '15' MINUTE GROUP BY slot, bot`).catch(() => []),
         sql(env, `SELECT double1 AS status, blob2 AS path, blob3 AS note, blob5 AS bot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${recent} AND double1 >= 500 GROUP BY status, path, note, bot ORDER BY n DESC LIMIT 10`),
         outcomes(env, new Date(Date.now() - 15 * 60_000)).catch(() => []),
     ]);
 
     let humans = 0, humanErrors = 0, total = 0;
     const robots = new Map<string, number>();
-    for (const row of now15) {
+    const counted = (row: Row) => row.bot !== INTERNAL && !String(row.bot).includes(SEARCH_ENGINE);
+    for (const row of now15.filter(counted)) {
         total += n(row.n);
         if (row.bot) robots.set(String(row.bot), (robots.get(String(row.bot)) ?? 0) + n(row.n));
         else {
@@ -337,7 +357,10 @@ export async function checkAlerts(env: AnalyticsEnv): Promise<void> {
             if (n(row.failed) === 1) humanErrors += n(row.n);
         }
     }
-    const average = n(day[0]?.n) / 96;
+    // Moyenne des seuls quarts d'heure qui ont des données.
+    const past = day.filter(counted);
+    const slots = new Set(past.map(row => row.slot)).size;
+    const average = past.reduce((sum, row) => sum + n(row.n), 0) / Math.max(1, slots);
     const killed = cloud.filter(row => row.status === 'exceededResources').reduce((sum, row) => sum + row.requests, 0);
 
     const alerts: { kind: string; subject: string; lines: string[] }[] = [];
@@ -348,19 +371,19 @@ export async function checkAlerts(env: AnalyticsEnv): Promise<void> {
             ...failing.map(row => `- ${row.status} ${row.path}${row.note ? ` (${row.note})` : ''} : ${n(row.n)} fois, ${row.bot ? `robot ${row.bot}` : 'humains'}`),
         ] });
     }
-    if (total >= SURGE_MIN && total >= average * SURGE_FACTOR) {
+    if (slots >= SURGE_HISTORY && total >= SURGE_MIN && total >= average * SURGE_FACTOR) {
         const top = [...robots].sort((a, b) => b[1] - a[1]).slice(0, 5);
         alerts.push({ kind: 'surge', subject: `afflux de ${total} requêtes en 15 minutes`, lines: [
-            `${total} requêtes ces 15 dernières minutes, contre ${Math.round(average)} en moyenne sur la journée.`,
-            `Dont ${humans} de vrais visiteurs et ${total - humans} de robots.`,
+            `${total} requêtes ces 15 dernières minutes, contre ${Math.round(average)} en moyenne par quart d'heure depuis 24 heures (Google, Bing et les appels du site à lui-même ne sont pas comptés).`,
+            `Dont ${humans} de visiteurs et ${total - humans} de robots reconnus. Une attaque peut se faire passer pour des visiteurs.`,
             ...(top.length ? ['', 'Robots les plus actifs :', ...top.map(([name, count]) => `- ${name} : ${count}`)] : []),
-            '', 'Si ce sont des robots inconnus, tu peux les bloquer dans Cloudflare : Security > WAF.',
+            '', 'Si ce sont des robots inconnus, tu peux les bloquer dans Cloudflare : sakugaa.com > Security > Security rules.',
         ] });
     }
     if (killed >= CPU_KILLS) {
-        alerts.push({ kind: 'cpu', subject: `${killed} requêtes coupées pour calcul dépassé`, lines: [
-            `Cloudflare a coupé ${killed} requêtes ces 15 dernières minutes : elles ont dépassé la limite de calcul de l'offre Free (10 ms).`,
-            'Les visiteurs concernés ont vu une page d\'erreur. Si ça dure, l\'offre Workers Paid (5 $ par mois) relève cette limite.',
+        alerts.push({ kind: 'cpu', subject: `${killed} requêtes coupées par Cloudflare`, lines: [
+            `Cloudflare a coupé ${killed} requêtes ces 15 dernières minutes : elles ont dépassé la limite de calcul ou de mémoire.`,
+            'Cloudflare ne dit pas si c\'étaient des visiteurs ou des robots. Avec l\'offre payante, ça ne devrait presque jamais arriver : c\'est sans doute un problème dans le code.',
         ] });
     }
     if (!alerts.length) return;

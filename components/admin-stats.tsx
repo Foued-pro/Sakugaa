@@ -34,7 +34,7 @@ interface Series { key: 'visitors' | 'views' | 'humans' | 'bots' | 'humanErrors'
 /** Colonnes par jour, empilées quand il y a deux séries, avec une bulle au survol. */
 function Columns({ data, series, title }: { data: Stats['daily']; series: Series[]; title: string }) {
     const [hover, setHover] = useState<number | null>(null);
-    const width = 720, height = 220, left = 44, bottom = 24, top = 8;
+    const width = 400, height = 160, left = 40, bottom = 24, top = 8;
     const totals = data.map(row => series.reduce((sum, s) => sum + row[s.key], 0));
     const max = Math.max(1, ...totals);
     const step = niceStep(max);
@@ -43,7 +43,8 @@ function Columns({ data, series, title }: { data: Stats['daily']; series: Series
     const band = (width - left) / data.length;
     const bar = Math.min(24, band * 0.6);
     const y = (value: number) => top + (height - top - bottom) * (1 - value / ceiling);
-    const every = Math.ceil(data.length / 8);
+    const every = Math.ceil(data.length / 7);
+    if (!totals.some(Boolean)) return null;
 
     return (
         <figure className={card}>
@@ -208,7 +209,7 @@ export function AdminStats() {
             {stats && t && (
                 <>
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                        <Tile label="Visiteurs (humains)" value={t.visitors} note="Uniques par jour, additionnés" />
+                        <Tile label="Visiteurs (humains)" value={t.visitors} note="Uniques par jour, additionnés, sans toi" />
                         <Tile label="Pages vues (humains)" value={t.views} />
                         <Tile label="Requêtes de robots" value={t.botRequests} note={`${botShare} % de toutes les requêtes`} />
                         <Tile label="Erreurs chez les humains" value={t.humanErrors} note={`Et ${fmt(t.botErrors)} chez les robots`} tone={t.humanErrors > 0 ? 'bad' : undefined} />
@@ -218,9 +219,26 @@ export function AdminStats() {
                         <Tile label="Messages de contact" value={t.contacts} note={`${fmt(t.comments)} commentaires, ${fmt(t.favorites)} favoris`} />
                     </div>
 
-                    <Columns title="Visiteurs humains par jour" data={stats.daily} series={[{ key: 'visitors', label: 'Visiteurs', color: HUMAN }]} />
-                    <Columns title="Requêtes par jour : humains et robots" data={stats.daily} series={[{ key: 'humans', label: 'Humains', color: HUMAN }, { key: 'bots', label: 'Robots', color: ROBOT }]} />
-                    <Columns title="Erreurs serveur par jour" data={stats.daily} series={[{ key: 'humanErrors', label: 'Humains', color: HUMAN }, { key: 'botErrors', label: 'Robots', color: ROBOT }]} />
+                    <div className="grid lg:grid-cols-2 gap-4">
+                        <section className={card}>
+                            <h3 className="text-sm font-bold text-foreground">Vu par Cloudflare</h3>
+                            <p className="mt-1 text-xs text-muted-foreground">Y compris ce que le site ne voit pas lui-même : requêtes coupées, plantages.</p>
+                            {stats.outcomes === null && <p className="mt-3 text-sm text-muted-foreground">Indisponible.</p>}
+                            <ul className="mt-3 space-y-2 text-sm">
+                                {stats.outcomes?.map(row => {
+                                    const known = OUTCOMES[row.status];
+                                    return (
+                                        <li key={row.status} className="flex justify-between gap-3">
+                                            <span className={known?.normal === false ? 'text-rose-400' : 'text-foreground'}>{known?.label ?? row.status}</span>
+                                            <span className="tabular-nums text-muted-foreground">{fmt(row.requests)}</span>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </section>
+                        <Ranking title="Miniatures et autres incidents" empty="Rien à signaler."
+                            rows={stats.notes.map(row => ({ key: row.note, label: `${row.note} (${fmt(row.humans)} humains)`, value: row.humans + row.bots }))} />
+                    </div>
 
                     <section className={card}>
                         <h3 className="text-sm font-bold text-foreground">Erreurs serveur, par page</h3>
@@ -247,25 +265,10 @@ export function AdminStats() {
                         )}
                     </section>
 
-                    <div className="grid lg:grid-cols-2 gap-4">
-                        <section className={card}>
-                            <h3 className="text-sm font-bold text-foreground">Vu par Cloudflare</h3>
-                            <p className="mt-1 text-xs text-muted-foreground">Y compris ce que le site ne voit pas lui-même : requêtes coupées, plantages.</p>
-                            {stats.outcomes === null && <p className="mt-3 text-sm text-muted-foreground">Indisponible.</p>}
-                            <ul className="mt-3 space-y-2 text-sm">
-                                {stats.outcomes?.map(row => {
-                                    const known = OUTCOMES[row.status];
-                                    return (
-                                        <li key={row.status} className="flex justify-between gap-3">
-                                            <span className={known?.normal === false ? 'text-rose-400' : 'text-foreground'}>{known?.label ?? row.status}</span>
-                                            <span className="tabular-nums text-muted-foreground">{fmt(row.requests)}</span>
-                                        </li>
-                                    );
-                                })}
-                            </ul>
-                        </section>
-                        <Ranking title="Miniatures et autres incidents" empty="Rien à signaler."
-                            rows={stats.notes.map(row => ({ key: row.note, label: `${row.note} (${fmt(row.humans)} humains)`, value: row.humans + row.bots }))} />
+                    <div className="grid lg:grid-cols-3 gap-4 empty:hidden">
+                        <Columns title="Visiteurs humains par jour" data={stats.daily} series={[{ key: 'visitors', label: 'Visiteurs', color: HUMAN }]} />
+                        <Columns title="Requêtes par jour : humains et robots" data={stats.daily} series={[{ key: 'humans', label: 'Humains', color: HUMAN }, { key: 'bots', label: 'Robots', color: ROBOT }]} />
+                        <Columns title="Erreurs serveur par jour" data={stats.daily} series={[{ key: 'humanErrors', label: 'Humains', color: HUMAN }, { key: 'botErrors', label: 'Robots', color: ROBOT }]} />
                     </div>
 
                     <div className="grid lg:grid-cols-2 gap-4">

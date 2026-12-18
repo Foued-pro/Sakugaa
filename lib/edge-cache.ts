@@ -8,7 +8,10 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 const TIMEOUT_MS = 8_000;
-const RETRY_DELAY_MS = 400;
+/** Attente avant chaque nouvel essai. */
+const RETRY_DELAYS_MS = [400, 1_200];
+/** Passé ce délai, on n'insiste plus : le visiteur attend. */
+const GIVE_UP_MS = 10_000;
 const STALE_SECONDS = 86_400;
 const FRESH_UNTIL = 'X-Fresh-Until';
 
@@ -37,10 +40,14 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}, time
 }
 
 async function fetchWithRetry(url: string, init?: RequestInit): Promise<Response> {
-    const first = await fetchWithTimeout(url, init).catch(() => null);
-    if (first && first.status !== 429 && first.status < 500) return first;
-    await first?.body?.cancel();
-    await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+    const started = Date.now();
+    for (const delay of RETRY_DELAYS_MS) {
+        const response = await fetchWithTimeout(url, init).catch(() => null);
+        if (response && response.status !== 429 && response.status < 500) return response;
+        await response?.body?.cancel();
+        await new Promise(resolve => setTimeout(resolve, delay));
+        if (Date.now() - started > GIVE_UP_MS) break;
+    }
     return fetchWithTimeout(url, init);
 }
 

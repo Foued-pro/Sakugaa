@@ -1,13 +1,14 @@
 /**
- * Entrée du Worker. L'offre gratuite de Cloudflare ne prévoit que 10 ms de calcul
- * par demande, et fabriquer une page avec Next en prend 80 à 300. On répond donc
+ * Entrée du Worker. Fabriquer une page avec Next prend 80 à 300 ms de calcul,
+ * ce qui est lent et facturé au-delà de l'offre. On répond donc
  * depuis le cache avant de démarrer Next chaque fois que c'est possible.
  */
 // @ts-expect-error : fichier créé par « opennextjs-cloudflare build », sans types.
 import next from './.open-next/worker.js';
+import { errorNote } from './lib/error-note';
 import { frameKey, frameResponse, frameStoreKey, frameTime, type FrameStore } from './lib/frame-key';
 import { accountResponse } from './server/accounts';
-import { checkAlerts, logRequest, recordHit, type AnalyticsEnv } from './server/analytics';
+import { checkAlerts, isInternal, logRequest, recordHit, type AnalyticsEnv } from './server/analytics';
 import { isReady } from './server/env';
 import { currentUser } from './server/session';
 
@@ -80,6 +81,8 @@ async function refreshPage(key: string, request: Request, env: Env) {
     await pageCache().put(lock, new Response('1', { headers: { 'Cache-Control': `public, max-age=${REFRESH_LOCK_SECONDS}` } }));
     const headers = new Headers(request.headers);
     headers.set(REFRESH, '1');
+    // Sans adresse de visiteur, l'appel est reconnu comme venant du site (voir isInternal).
+    headers.delete('cf-connecting-ip');
     const response = await env.WORKER_SELF_REFERENCE.fetch(new Request(request.url, { headers }));
     // Lue jusqu'au bout, sinon la page s'arrête en cours de route.
     await response.arrayBuffer();
@@ -87,7 +90,7 @@ async function refreshPage(key: string, request: Request, env: Env) {
 
 async function servePage(request: Request, url: URL, version: string, env: Env, ctx: Context): Promise<Response> {
     const key = await pageKey(request, url, version);
-    const hit = request.headers.has(REFRESH) ? undefined : await pageCache().match(key);
+    const hit = request.headers.has(REFRESH) && isInternal(request) ? undefined : await pageCache().match(key);
     if (hit) {
         if (Date.now() > Number(hit.headers.get(FRESH_UNTIL))) ctx.waitUntil(refreshPage(key, request, env).catch(() => {}));
         const headers = new Headers(hit.headers);
@@ -131,7 +134,7 @@ const worker = {
         try {
             response = await handle(request, url, env, ctx);
         } catch (error) {
-            logRequest(env, request, url, 500, error instanceof Error ? error.message : 'exception');
+            ctx.waitUntil(logRequest(env, request, url, 500, error instanceof Error ? error.message : 'exception'));
             throw error;
         }
         const note = response.headers.get(NOTE);
@@ -139,7 +142,8 @@ const worker = {
             response = new Response(response.body, response);
             response.headers.delete(NOTE);
         }
-        logRequest(env, request, url, response.status, note ?? '');
+        const reason = note ?? (response.status >= 500 ? errorNote(ctx) : '');
+        ctx.waitUntil(logRequest(env, request, url, response.status, reason));
         return response;
     },
 

@@ -24,8 +24,12 @@
   ],
   // Vérification des alertes toutes les 15 minutes (voir checkAlerts).
   "triggers": { "crons": ["*/15 * * * *"] },
-  // Identifiant du compte Cloudflare : pas secret, il sert à relire les statistiques.
-  "vars": { "CF_ACCOUNT_ID": "66983ec989f2ee231a6062bbc5ecd79c" },
+  "vars": {
+    // Identifiant du compte Cloudflare : pas secret, il sert à relire les statistiques.
+    "CF_ACCOUNT_ID": "66983ec989f2ee231a6062bbc5ecd79c",
+    // Images extraites par jour, au plus (voir lib/frame-budget.ts).
+    "FRAME_DAILY_LIMIT": "10000"
+  },
   // Images extraites, gardées pour toujours : chacune n'est extraite qu'une fois (voir worker.ts).
   "r2_buckets": [
     { "binding": "FRAMES", "bucket_name": "sakugaa-frames" }

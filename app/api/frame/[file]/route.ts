@@ -1,5 +1,6 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { edgeCache, fetchWithTimeout } from '@/lib/edge-cache';
+import { DAILY_LIMIT, spendFrame, type BudgetEnv } from '@/lib/frame-budget';
 import { frameKey, frameResponse, frameStoreKey, frameTime, type FrameStore } from '@/lib/frame-key';
 import { findTrailingIndex, joinHeadAndIndex } from '@/lib/mp4';
 import { findWindow } from '@/lib/mp4-window';
@@ -36,7 +37,8 @@ interface Media {
 const isOverloaded = (error: unknown) => error instanceof Error && OVERLOADED.test(error.message);
 
 /** Réessaie un peu plus tard quand Cloudflare a trop d'extractions en cours. */
-async function extractAt(media: Media, video: Uint8Array<ArrayBuffer>, time: string): Promise<ArrayBuffer | null> {
+async function extractAt(media: Media, video: Uint8Array<ArrayBuffer>, time: string, env: BudgetEnv): Promise<ArrayBuffer | null> {
+    await spendFrame(env);
     for (const delay of RETRY_DELAYS_MS) {
         try {
             return await extractOnce(media, video, time);
@@ -59,10 +61,10 @@ async function extractOnce(media: Media, video: Uint8Array<ArrayBuffer>, time: s
 }
 
 /** Première image, ou celle d'une seconde plus tard si le clip s'ouvre sur un écran vide. */
-async function extract(media: Media, video: Uint8Array<ArrayBuffer>): Promise<ArrayBuffer | null> {
-    const first = await extractAt(media, video, '0s');
+async function extract(media: Media, video: Uint8Array<ArrayBuffer>, env: BudgetEnv): Promise<ArrayBuffer | null> {
+    const first = await extractAt(media, video, '0s', env);
     if (!first || first.byteLength >= BLANK_BYTES) return first;
-    const later = await extractAt(media, video, '1s').catch(() => null);
+    const later = await extractAt(media, video, '1s', env).catch(() => null);
     const best = later && later.byteLength > first.byteLength ? later : first;
     // Toujours vide : la miniature de Sakugabooru sera plus parlante.
     return best.byteLength >= BLANK_BYTES / 3 ? best : null;
@@ -89,17 +91,17 @@ async function readHead(url: string): Promise<Uint8Array<ArrayBuffer> | null> {
 }
 
 /** Lit environ 1 Mo, quelle que soit la taille de la vidéo. */
-async function firstFrame(media: Media, url: string): Promise<ArrayBuffer | null> {
+async function firstFrame(media: Media, url: string, env: BudgetEnv): Promise<ArrayBuffer | null> {
     const head = await readHead(url);
-    return head && extract(media, head);
+    return head && extract(media, head, env);
 }
 
-async function frameAt(media: Media, url: string, time: number): Promise<ArrayBuffer | null> {
+async function frameAt(media: Media, url: string, time: number, env: BudgetEnv): Promise<ArrayBuffer | null> {
     const head = await readHead(url);
     const window = head && findWindow(head, time);
     if (!window || window.end - window.start > MAX_WINDOW_BYTES) return null;
     const samples = await readRange(url, `${window.start}-${window.end - 1}`, MAX_WINDOW_BYTES);
-    return samples && extractAt(media, window.build(samples), `${window.time.toFixed(3)}s`);
+    return samples && extractAt(media, window.build(samples), `${window.time.toFixed(3)}s`, env);
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ file: string }> }) {
@@ -122,10 +124,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
 
     let media: Media | undefined;
     let store: FrameStore | undefined;
+    let budget: BudgetEnv = {};
     try {
-        const env = getCloudflareContext().env as unknown as { MEDIA?: Media; FRAME_LIMIT?: RateLimit; FRAMES?: FrameStore };
+        const env = getCloudflareContext().env as unknown as BudgetEnv & { MEDIA?: Media; FRAME_LIMIT?: RateLimit; FRAMES?: FrameStore };
         media = env.MEDIA;
         store = env.FRAMES;
+        budget = env;
         // Chaque instant est une nouvelle image : sans limite, un robot pourrait en demander à l'infini.
         if (time && env.FRAME_LIMIT && !(await env.FRAME_LIMIT.limit({ key: rateLimitKey(request) })).success) return missing();
     } catch {
@@ -135,16 +139,18 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
 
     const url = `https://www.sakugabooru.com/data/${file}`;
     let overloaded = false;
+    let spent = false;
     let reason = '';
-    const image = await (time ? frameAt(media, url, Number(time)) : firstFrame(media, url)).catch((error: unknown) => {
+    const image = await (time ? frameAt(media, url, Number(time), budget) : firstFrame(media, url, budget)).catch((error: unknown) => {
         overloaded = isOverloaded(error);
         reason = error instanceof Error ? error.message : 'unknown error';
+        spent = reason === DAILY_LIMIT;
         console.warn('Image non extraite', file, error instanceof Error ? error.message : error);
         return null;
     });
     // Passager : rien n'est mémorisé, la prochaine visite réessaiera.
     // Note lue par worker.ts pour les statistiques, puis retirée.
-    if (overloaded) return missing({ 'Cache-Control': 'no-store', 'X-Sakugaa-Note': 'thumbnail: too many requests' });
+    if (overloaded || spent) return missing({ 'Cache-Control': 'no-store', 'X-Sakugaa-Note': `thumbnail: ${spent ? DAILY_LIMIT : 'too many requests'}` });
     // Gardée pour toujours : aucune ville n'aura à la refaire.
     if (image) await store?.put(frameStoreKey(file, time), image, { httpMetadata: { contentType: 'image/jpeg' } }).catch(() => {});
     const response = image
