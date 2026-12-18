@@ -32,7 +32,7 @@ export default function PrivacyPage() {
                 <CookieSettingsButton className="btn-smooth h-10 px-5 rounded-full border border-border bg-surface-muted text-sm font-medium text-foreground hover:bg-white/10" />
                 <p>
                     Separately, and without any cookie, the site counts its own visits: the page viewed, the search typed,
-                    the country, the website you came from, and whether the request comes from a robot. To count
+                    the country and city, the type of device, the website you came from, and whether the request comes from a robot. To count
                     visitors per day, it keeps a code computed from your IP address and browser that changes every day
                     and cannot lead back to you. Your IP address itself is not stored. These counts are kept for three
                     months in Cloudflare, are only used to run and improve the site, and rely on our legitimate interest.

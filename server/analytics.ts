@@ -11,8 +11,10 @@
  *   blob4   pays
  *   blob5   robot (vide pour un humain, « internal » quand le site s'appelle lui-même)
  *   blob6   empreinte du visiteur (pages vues et événements)
- *   blob7   site d'où vient le visiteur
+ *   blob7   site d'où vient le visiteur, « direct » si inconnu ; vide après l'arrivée
  *   blob8   titre de la page
+ *   blob9   ville (pages vues)
+ *   blob10  appareil : mobile, tablet ou desktop (pages vues)
  *   double1 code de réponse (requêtes)
  */
 import { isReady, type AccountEnv } from './env';
@@ -29,7 +31,7 @@ export interface AnalyticsEnv extends AccountEnv {
     CF_ACCOUNT_ID?: string;
 }
 
-interface CfProperties { country?: string; verifiedBotCategory?: string }
+interface CfProperties { country?: string; city?: string; verifiedBotCategory?: string }
 
 /** Robots qui se présentent comme tels, et outils qui ne sont pas des navigateurs. */
 const BOT_AGENT = /(bot|crawl|spider|slurp|scrape|fetch|preview|monitor|curl|wget|python|go-http|java\/|okhttp|axios|node-fetch|headless|lighthouse|facebookexternalhit|whatsapp|telegram|discord|embedly|vercel|uptime)/i;
@@ -61,6 +63,30 @@ export function botLabel(request: Request): string {
 }
 
 const country = (request: Request) => (request as Request & { cf?: CfProperties }).cf?.country ?? '';
+const city = (request: Request) => cut((request as Request & { cf?: CfProperties }).cf?.city ?? '', 80);
+
+/** D'après le navigateur annoncé. Un iPad récent se présente comme un Mac : il compte comme ordinateur. */
+function deviceOf(request: Request): string {
+    const agent = request.headers.get('user-agent') ?? '';
+    if (/ipad|tablet|android(?!.*mobile)/i.test(agent)) return 'tablet';
+    return /mobi|iphone|ipod/i.test(agent) ? 'mobile' : 'desktop';
+}
+
+/**
+ * D'où vient le visiteur. « utm_source » passe en premier : ChatGPT l'ajoute à ses liens,
+ * alors que le navigateur ne transmet pas toujours le site précédent.
+ */
+function sourceOf(address: URL, ref: unknown): string {
+    const tagged = address.searchParams.get('utm_source')?.trim().toLowerCase().replace(/^www\./, '');
+    if (tagged && /^[a-z0-9._-]{1,100}$/.test(tagged)) return tagged;
+    if (typeof ref !== 'string' || !ref) return 'direct';
+    try {
+        const host = new URL(ref).hostname.replace(/^www\./, '');
+        return host === 'sakugaa.com' ? '' : cut(host, 100);
+    } catch {
+        return '';
+    }
+}
 
 export type RequestKind = 'page' | 'nav' | 'frame' | 'api' | 'next' | 'other';
 
@@ -114,7 +140,7 @@ export async function recordHit(request: Request, env: AnalyticsEnv): Promise<Re
     if (request.method !== 'POST' || !env.ANALYTICS) return done;
     const raw = await request.text().catch(() => '');
     if (raw.length > 2_000) return done;
-    let body: { path?: unknown; title?: unknown; ref?: unknown; event?: unknown; detail?: unknown };
+    let body: { path?: unknown; title?: unknown; ref?: unknown; arrival?: unknown; event?: unknown; detail?: unknown };
     try { body = JSON.parse(raw); } catch { return done; }
     if (typeof body.path !== 'string' || !body.path.startsWith('/')) return done;
     if (await isAdmin(request, env)) return done;
@@ -122,17 +148,11 @@ export async function recordHit(request: Request, env: AnalyticsEnv): Promise<Re
     const address = new URL(body.path, 'https://sakugaa.com');
     const event = typeof body.event === 'string' && EVENTS.has(body.event) ? body.event : null;
     const detail = typeof body.detail === 'string' ? cut(body.detail.trim(), 200) : '';
-    let referrer = '';
-    if (typeof body.ref === 'string' && body.ref) {
-        try {
-            const host = new URL(body.ref).hostname.replace(/^www\./, '');
-            if (host !== 'sakugaa.com') referrer = cut(host, 100);
-        } catch { /* adresse illisible */ }
-    }
+    const source = !event && body.arrival === true ? sourceOf(address, body.ref) : '';
     const title = typeof body.title === 'string' ? cut(body.title.replace(/\s*\|\s*Sakugaa$/, ''), 150) : '';
     env.ANALYTICS.writeDataPoint({
         indexes: [event ? 'event' : 'view'],
-        blobs: [event ?? 'view', cut(address.pathname, 200), event ? detail : searchOf(address), country(request), botLabel(request), await visitor(env, request), referrer, title],
+        blobs: [event ?? 'view', cut(address.pathname, 200), event ? detail : searchOf(address), country(request), botLabel(request), await visitor(env, request), source, title, ...(event ? [] : [city(request), deviceOf(request)])],
         doubles: [0],
     });
     return done;
@@ -226,6 +246,8 @@ export interface Stats {
     empty: { query: string; count: number }[];
     referrers: { host: string; count: number }[];
     countries: { country: string; count: number }[];
+    cities: { city: string; country: string; count: number }[];
+    devices: { device: string; count: number }[];
     bots: { name: string; count: number }[];
     /** « last » : quart d'heure de la dernière fois, en ISO. */
     errors: { status: number; kind: string; path: string; note: string; humans: number; bots: number; last: string }[];
@@ -254,7 +276,7 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         [], problems, table,
     );
 
-    const [requests, visitors, pages, searches, events, empty, referrers, countries, errors, notes, users, comments, favorites, totalAccounts, cloud, members] = await Promise.all([
+    const [requests, visitors, pages, searches, events, empty, referrers, countries, cities, devices, errors, notes, users, comments, favorites, totalAccounts, cloud, members] = await Promise.all([
         q('requêtes', `SELECT ${day} AS day, blob5 AS bot, double1 >= 500 AS failed, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND ${period} GROUP BY day, bot, failed`),
         q('visiteurs', `SELECT ${day} AS day, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY day, visitor LIMIT 50000`),
         q('pages', `SELECT blob2 AS path, blob8 AS title, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY path, title ORDER BY n DESC LIMIT 15`),
@@ -263,6 +285,8 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         q('sans résultat', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'empty' AND blob5 = '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 15`),
         q('provenances', `SELECT blob7 AS host, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob7 != '' AND ${period} GROUP BY host ORDER BY n DESC LIMIT 10`),
         q('pays', `SELECT blob4 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY country ORDER BY n DESC LIMIT 10`),
+        q('villes', `SELECT blob9 AS city, blob4 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob9 != '' AND ${period} GROUP BY city, country ORDER BY n DESC LIMIT 10`),
+        q('appareils', `SELECT blob10 AS device, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob10 != '' AND ${period} GROUP BY device ORDER BY n DESC`),
         q('erreurs', `SELECT double1 AS status, blob1 AS kind, blob2 AS path, blob3 AS note, blob5 AS bot, ${quarter} AS slot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND double1 >= 500 AND ${period} GROUP BY status, kind, path, note, bot, slot ORDER BY slot DESC LIMIT 2000`),
         q('notes', `SELECT blob3 AS note, blob2 AS path, blob5 AS bot, ${quarter} AS slot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND blob3 != '' AND double1 < 500 AND ${period} GROUP BY note, path, bot, slot ORDER BY slot DESC LIMIT 5000`),
         perDay('users', 'created_at'),
@@ -345,6 +369,8 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         empty: empty.map(row => ({ query: String(row.query), count: n(row.n) })),
         referrers: referrers.map(row => ({ host: String(row.host), count: n(row.n) })),
         countries: countries.map(row => ({ country: String(row.country) || '?', count: n(row.n) })),
+        cities: cities.map(row => ({ city: String(row.city), country: String(row.country), count: n(row.n) })),
+        devices: devices.map(row => ({ device: String(row.device), count: n(row.n) })),
         bots: [...bots].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 15),
         errors: [...grouped.values()].sort((a, b) => b.humans - a.humans || b.bots - a.bots).slice(0, 30),
         notes: [...noteMap.values()].sort((a, b) => b.humans + b.bots - a.humans - a.bots).slice(0, 15),

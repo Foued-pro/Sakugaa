@@ -58,6 +58,9 @@ const videoOf = (path: string) => {
     return file && `https://www.sakugabooru.com/data/${file}`;
 };
 
+const DEVICES: Record<string, string> = { mobile: 'Mobile', tablet: 'Tablette', desktop: 'Ordinateur' };
+const SOURCES: Record<string, string> = { direct: 'Direct ou inconnu', 'chatgpt.com': 'ChatGPT', 't.co': 'X (t.co)' };
+
 interface Series { key: 'visitors' | 'views' | 'humans' | 'bots' | 'humanErrors' | 'botErrors' | 'cut' | 'accounts' | 'comments' | 'favorites'; label: string; color: string }
 
 /** Colonnes par jour, empilées quand il y a deux séries, avec une bulle au survol. */
@@ -330,10 +333,14 @@ export function AdminStats() {
                             rows={stats.searches.map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
                         <Ranking title="Recherches sans résultat" empty="Aucune."
                             rows={stats.empty.map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
-                        <Ranking title="Sites d'où viennent les visiteurs" empty="Pas encore de données."
-                            rows={stats.referrers.map(row => ({ key: row.host, label: row.host, value: row.count }))} />
-                        <Ranking title="Pays des visiteurs" empty="Pas encore de données."
+                        <Ranking title="D'où viennent les visiteurs (arrivées)" empty="Pas encore de données."
+                            rows={stats.referrers.map(row => ({ key: row.host, label: SOURCES[row.host] ?? row.host, value: row.count }))} />
+                        <Ranking title="Pays (pages vues)" empty="Pas encore de données."
                             rows={stats.countries.map(row => ({ key: row.country, label: row.country, value: row.count }))} />
+                        <Ranking title="Villes (pages vues)" empty="Pas encore de données."
+                            rows={stats.cities.map(row => ({ key: `${row.city}|${row.country}`, label: `${row.city} (${row.country || '?'})`, value: row.count }))} />
+                        <Ranking title="Appareils (pages vues)" empty="Pas encore de données."
+                            rows={stats.devices.map(row => ({ key: row.device, label: DEVICES[row.device] ?? row.device, value: row.count }))} />
                         <section className={card}>
                             <h3 className="text-sm font-bold text-foreground">Derniers comptes créés</h3>
                             {stats.members.length === 0 && <p className="mt-3 text-sm text-muted-foreground">Aucun compte.</p>}

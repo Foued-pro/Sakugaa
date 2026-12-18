@@ -7,12 +7,12 @@ let arrived = false;
 export function track(event?: 'compare' | 'empty', detail?: string) {
     if (typeof navigator === 'undefined' || !navigator.sendBeacon) return;
     // D'où vient le visiteur : seulement à son arrivée, sinon chaque page suivante le recompte.
-    const ref = event || arrived ? '' : document.referrer;
+    const arrival = !event && !arrived;
     if (!event) arrived = true;
     const body = {
         path: location.pathname + location.search,
         title: document.title,
-        ref,
+        ...(arrival && { arrival, ref: document.referrer }),
         ...(event && { event, detail }),
     };
     try {
