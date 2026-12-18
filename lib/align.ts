@@ -12,6 +12,7 @@ import { receive, type Incoming } from '@/lib/incoming';
 import { describe, MIN_OVERLAP, similarity } from '@/lib/edges';
 import { createPool } from '@/lib/edges-pool';
 import { exactEdges, type Alike, type Frames, type Passage } from '@/lib/exact-edges';
+import { followPace } from '@/lib/pace';
 import { joinPieces, type Piece } from '@/lib/pieces';
 
 const FRAME = 1001 / 24000;
@@ -401,7 +402,7 @@ async function findWith(run: ReturnType<typeof createPool>['run'], a: Samples, b
         const passages: Passage[] = [];
         for (const shot of shots) {
             const offset = await refine(featuresA, b, shot, framings[shot.zoom]!, ratio, signal);
-            passages.push({ first: shot.first * 2, last: shot.last * 2 + 1, shift: Math.round(offset / FRAME) });
+            passages.push({ first: shot.first * 2, last: shot.last * 2 + 1, shift: Math.round(offset / FRAME), zoom: shot.zoom });
         }
         /** Ressemblance moyenne au-dessus de l'habitude, d'après la meilleure recherche. */
         const alike: Alike = (first, last, shift) => {
@@ -414,7 +415,16 @@ async function findWith(run: ReturnType<typeof createPool>['run'], a: Samples, b
             }
             return count > 0 && sum / count > MIN_ALIKE;
         };
-        const exact = snap ? passages : exactEdges(passages, framesOf(allFrames(a)), framesOf(allFrames(b)), alike);
+        const [everyA, everyB] = [allFrames(a), allFrames(b)];
+        const exact = snap ? passages : await (async () => {
+            const edges = exactEdges(passages, framesOf(everyA), framesOf(everyB), alike);
+            const zooms = [...new Set(shots.map(shot => shot.zoom))];
+            const [fullA, ...fullB] = await Promise.all([
+                run({ images: everyA, framing: { kind: 'whole', zoom: 1, dx: 0, dy: 0 }, ratio }),
+                ...zooms.map(zoom => run({ images: everyB, framing: framings[zoom]!, ratio })),
+            ]);
+            return followPace(edges, fullA!.features, new Map(zooms.map((zoom, index) => [zoom, fullB[index]!.features])));
+        })();
         return joinPieces(exact.map(({ first, last, shift, strayStart, strayEnd }) => {
             const piece: Piece = { from: first * FRAME, to: (last + 1) * FRAME, offset: shift * FRAME };
             if (strayStart) piece.earliest = (first + shift + 1.5) * FRAME;

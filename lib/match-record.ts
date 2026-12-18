@@ -3,7 +3,7 @@ import type { Framing } from './framing';
 import type { Piece } from './pieces';
 
 /** À augmenter quand la recherche change : les anciens résultats sont refaits, sauf ceux vérifiés à la main. */
-export const MATCH_VERSION = 2;
+export const MATCH_VERSION = 3;
 
 interface StillRecord { time: number | null; sure: boolean; framing: Framing | null; ratio: number; sheet: number }
 /** Deux vidéos (« pieces », null sans calage sûr), ou une vidéo et un dessin fixe (« still »). */
@@ -11,10 +11,13 @@ export type MatchRecord = { pieces: Piece[] | null } | { still: StillRecord };
 
 const FRAME = 1001 / 24000;
 const MAX_SECONDS = 36_000;
-const MAX_PIECES = 80;
-/** Écart accepté entre deux navigateurs : une image pour le calage, trois pour le bord d'un passage. */
+const MAX_PIECES = 400;
+/** Écart accepté entre deux navigateurs, et part des moments où il doit être respecté. */
 const SAME_OFFSET = 1.2 * FRAME;
-const SAME_EDGE = 3.2 * FRAME;
+const SAME_SHARE = 0.95;
+/** Un moment sur lequel les comparer, toutes les trois images. */
+const SAMPLE = 3 * FRAME;
+const MAX_COMPARED = 3600;
 
 const VIDEO = /\/([a-f0-9]{32})\.mp4$/i;
 const IMAGE = /\/([a-f0-9]{32})\.(?:jpe?g|png)$/i;
@@ -78,6 +81,8 @@ export const recordOf = (pieces: Piece[] | null): MatchRecord => ({ pieces: piec
 
 const close = (a: number, b: number, gap: number) => Math.abs(a - b) <= gap;
 
+const offsetAt = (pieces: Piece[], time: number) => pieces.findLast(piece => piece.from <= time && time <= piece.to)?.offset;
+
 export function sameRecord(a: MatchRecord, b: MatchRecord): boolean {
     if ('still' in a || 'still' in b) {
         if (!('still' in a && 'still' in b)) return false;
@@ -85,9 +90,14 @@ export function sameRecord(a: MatchRecord, b: MatchRecord): boolean {
         return x === null || y === null ? x === y : close(x, y, SAME_OFFSET);
     }
     if (!a.pieces || !b.pieces) return a.pieces === b.pieces;
-    const other = b.pieces;
-    return a.pieces.length === other.length && a.pieces.every((piece, index) => {
-        const twin = other[index]!;
-        return close(piece.offset, twin.offset, SAME_OFFSET) && close(piece.from, twin.from, SAME_EDGE) && close(piece.to, twin.to, SAME_EDGE);
-    });
+    const [first, second] = [a.pieces, b.pieces];
+    const end = Math.min(MAX_COMPARED, Math.max(first.at(-1)!.to, second.at(-1)!.to));
+    let [seen, same] = [0, 0];
+    for (let time = 0; time <= end; time += SAMPLE) {
+        const [x, y] = [offsetAt(first, time), offsetAt(second, time)];
+        if (x === undefined && y === undefined) continue;
+        seen++;
+        if (x !== undefined && y !== undefined && close(x, y, SAME_OFFSET)) same++;
+    }
+    return seen > 0 && same >= seen * SAME_SHARE;
 }

@@ -11,6 +11,8 @@ export interface Passage {
     /** Le bord tombe sur une image de « b » à part, souvent filmée pile entre deux plans. */
     strayStart?: boolean;
     strayEnd?: boolean;
+    /** Cadrage des dessins qui a servi à trouver ce passage. */
+    zoom?: number;
 }
 
 /** Une des deux vidéos, vue image par image. */
@@ -111,7 +113,7 @@ export type Alike = (first: number, last: number, shift: number) => boolean;
 
 export function exactEdges(passages: Passage[], a: Frames, b: Frames, alike: Alike): Passage[] {
     // Les fins sont ici la première image d'après.
-    const result = passages.map(({ first, last, shift }) => ({ first, end: last + 1, shift }));
+    const result = passages.map(({ first, last, shift, zoom = 0 }) => ({ first, end: last + 1, shift, zoom }));
     result.forEach((passage, index) => {
         /** Images libres avant (ou après) ce passage, dans les deux vidéos. */
         const room = (outward: Direction, edge: number) => {
@@ -145,7 +147,7 @@ export function exactEdges(passages: Passage[], a: Frames, b: Frames, alike: Ali
         const before = result[index - 1];
         if (before && before.end > passage.first) before.end = passage.first;
     });
-    return result.filter(({ first, end }) => end > first).map(({ first, end, shift }) => ({
-        first, last: end - 1, shift, strayStart: isStray(b, first + shift), strayEnd: isStray(b, end - 1 + shift),
+    return result.filter(({ first, end }) => end > first).map(({ first, end, shift, zoom }) => ({
+        first, last: end - 1, shift, zoom, strayStart: isStray(b, first + shift), strayEnd: isStray(b, end - 1 + shift),
     }));
 }

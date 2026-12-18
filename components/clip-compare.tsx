@@ -14,7 +14,7 @@ import { matchClips, matchStill, unlockVideos, type FoundStill, type Match } fro
 import { useAccount } from "@/lib/account";
 import { pairKey, recordOf, type MatchRecord } from "@/lib/match-record";
 import { shareMatch, storedMatch } from "@/lib/match-store";
-import { hasExtra, placeFor } from "@/lib/pieces";
+import { catchUp, hasExtra, placeFor, RESEEK, runOf } from "@/lib/pieces";
 import type { ClipVersion } from "@/app/type/sakugabooru";
 
 const FRAME = 1001 / 24000;
@@ -288,7 +288,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                     waiting = true;
                     return;
                 }
-                if (waiting || wrapped || Math.abs(place.offset - offset.current) > JUMP) b.video.currentTime = Math.max(0, place.time);
+                if (waiting || wrapped || Math.abs(place.offset - offset.current) > RESEEK) b.video.currentTime = Math.max(0, place.time);
                 offset.current = place.offset;
                 if (waiting) {
                     waiting = false;
@@ -302,7 +302,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
             const drift = timeB - timeA - offset.current;
             const rate = a.video.playbackRate;
             if (Math.abs(drift) < JUMP) {
-                b.video.playbackRate = Math.abs(drift) < DRIFT ? rate : rate * (drift > 0 ? 0.94 : 1.06);
+                b.video.playbackRate = Math.abs(drift) < DRIFT ? rate : catchUp(rate, drift);
             } else {
                 b.video.playbackRate = rate;
                 // Une vidéo est revenue en arrière (fin du clip, passage répété) : l'autre la suit.
@@ -332,7 +332,8 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         if (place && pieces!.length > 1) {
             if (place.time <= 0 || place.time >= b.video.duration) return;
             a.step(direction);
-            b.seek(place.time);
+            // D'après la vraie cadence de la vidéo, qui n'est pas toujours de 24 images par seconde.
+            b.seek(placeFor(pieces!, a.time()).time);
         } else if (b.canStep(direction)) {
             a.step(direction);
             b.step(direction);
@@ -412,7 +413,9 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         const offset = b.time() - a.time();
         if (whole || !pieces) return { pieces: [{ from: Math.max(0, -offset), to: a.video.duration, offset }] };
         const at = Math.max(0, pieces.findLastIndex(piece => piece.from <= a.time()));
-        return recordOf(pieces.map((piece, index) => (index === at ? { from: piece.from, to: piece.to, offset } : piece)));
+        const [from, to] = runOf(pieces, at);
+        const moved = offset - placeFor(pieces, a.time()).offset;
+        return recordOf(pieces.map((piece, index) => (index >= from && index <= to ? { from: piece.from, to: piece.to, offset: piece.offset + moved } : piece)));
     };
     const shown = withStill ? still?.time != null : pieces !== null;
     const opinion = storeKey && !searching && (shown || (admin && (linked || still))) && (
@@ -422,7 +425,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
             clips={[first.id, second.id]}
             question={withStill ? 'Is this the right frame?' : 'Do both sides line up?'}
             asked={shown}
-            passages={(pieces?.length ?? 0) > 1}
+            passages={pieces !== null && runOf(pieces, 0)[1] < pieces.length - 1}
             handMade={admin ? handMade : undefined}
         />
     );

@@ -42,6 +42,27 @@ export function joinPieces(pieces: Piece[]): Piece[] {
     return result;
 }
 
+/** Premier et dernier passage qui se suivent avec presque le même décalage : pour l'œil, c'est un seul passage. */
+export function runOf(pieces: Piece[], at: number): [number, number] {
+    const follows = (index: number) => {
+        const [before, after] = [pieces[index - 1], pieces[index]];
+        return before && after && after.from - before.to < 0.01 && Math.abs(after.offset - before.offset) <= SMALL_GAP;
+    };
+    let [first, last] = [at, at];
+    while (follows(first)) first--;
+    while (follows(last + 1)) last++;
+    return [first, last];
+}
+
+/** Part de vitesse ajoutée ou retirée par seconde d'écart. */
+const CORRECTION = 6;
+const MAX_CORRECTION = 0.5;
+/** Vitesse de la deuxième vidéo : les dessins attendent ou sautent parfois une image, rattrapée d'autant plus vite qu'ils sont loin. */
+export const catchUp = (rate: number, drift: number): number =>
+    rate * (1 - Math.max(-MAX_CORRECTION, Math.min(MAX_CORRECTION, Math.round(drift * CORRECTION * 20) / 20)));
+/** Changement de décalage trop grand pour être rattrapé en douceur. */
+export const RESEEK = 0.1;
+
 export interface Place {
     time: number;
     offset: number;

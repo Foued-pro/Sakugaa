@@ -5,11 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { shouldSaveData } from "@/components/clip-preview";
 import { LinkPending } from "@/components/link-pending";
 import { knownPieces } from "@/lib/known-matches";
+import { catchUp, placeFor, RESEEK } from "@/lib/pieces";
 
 const HALF_FRAME = 1001 / 48000;
-/** Écart rattrapé en douceur, puis celui au-delà duquel on replace la vidéo, en secondes. */
+/** Écart sans importance, en secondes. */
 const DRIFT = 0.004;
-const JUMP = 0.2;
 
 interface DemoSide { label: string; src: string; /** Image montrée en attendant. */ poster: string }
 interface CompareDemoProps { href: string; title: string; left: DemoSide; right: DemoSide }
@@ -25,8 +25,9 @@ export function CompareDemo({ href, title, left, right }: CompareDemoProps) {
 
     useEffect(() => {
         const [box, a, b] = [boxRef.current, leftRef.current, rightRef.current];
-        const piece = knownPieces(left.src, right.src)?.[0];
-        if (!box || !a || !b || !piece || shouldSaveData()) return;
+        const pieces = knownPieces(left.src, right.src);
+        const [piece, last] = [pieces?.[0], pieces?.at(-1)];
+        if (!box || !a || !b || !pieces || !piece || !last || shouldSaveData()) return;
         const start = piece.from + HALF_FRAME;
         let request = 0;
         let visible = false;
@@ -43,15 +44,16 @@ export function CompareDemo({ href, title, left, right }: CompareDemoProps) {
             if (!loaded(a) || !loaded(b)) {
                 if (!a.ended && !b.ended) return halt();
             }
-            if (a.ended || b.ended || a.currentTime >= piece.to - 2 * HALF_FRAME || a.currentTime < piece.from) return restart();
+            if (a.ended || b.ended || a.currentTime >= last.to - 2 * HALF_FRAME || a.currentTime < piece.from) return restart();
             if (a.paused || b.paused) {
                 // Lecture refusée (économie d'énergie) : la première image reste affichée.
                 Promise.all([a.play(), b.play()]).then(() => setShown(true), () => cancelAnimationFrame(request));
                 return;
             }
-            const drift = b.currentTime - a.currentTime - piece.offset;
-            if (Math.abs(drift) > JUMP) b.currentTime = a.currentTime + piece.offset;
-            else b.playbackRate = Math.abs(drift) < DRIFT ? 1 : drift > 0 ? 0.97 : 1.03;
+            const { time } = placeFor(pieces, a.currentTime);
+            const drift = b.currentTime - time;
+            if (Math.abs(drift) > RESEEK) b.currentTime = time;
+            else b.playbackRate = Math.abs(drift) < DRIFT ? 1 : catchUp(1, drift);
         };
         const update = () => {
             cancelAnimationFrame(request);
