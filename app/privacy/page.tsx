@@ -21,9 +21,9 @@ export default function PrivacyPage() {
                 </p>
                 <p>
                     Along with that, it keeps the country and city a visit comes from, the internet provider, the browser and its
-                    language, the type of device, and the site that sent you here if there was one. To avoid counting you twice, your IP
-                    address is turned into a code that changes every day, so I can&apos;t recognize you from one day to the next.
-                    None of this is attached to your account.
+                    language, the type of device, and the site that sent you here if there was one. To avoid counting you twice,
+                    the site uses a temporary code based on your connection and browser. It changes every day, so I can&apos;t tell if
+                    you came back, and I never know who you are.
                 </p>
                 <p>
                     I only look at the totals, to see what people enjoy and what makes them leave. The details are deleted after
