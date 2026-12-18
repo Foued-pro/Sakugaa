@@ -6,6 +6,7 @@ import { PendingLabel } from '@/components/link-pending';
 import { Pagination } from '@/components/pagination';
 import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
 import { TagSearch } from '@/components/tag-search';
+import { TrackEmpty } from '@/components/page-views';
 import { animeHref, artistHref } from '@/lib/featured-artists';
 import { getClipCount, getClips, PAGE_SIZE, prettyTag, resolveAnime, resolveArtist } from '@/lib/sakuga';
 
@@ -68,6 +69,7 @@ async function Results({ tags, page }: { tags: string[]; page: number }) {
     if (clips.length === 0) {
         return (
             <div className="text-center py-24">
+                {page === 1 && <TrackEmpty query={tags.join(' ')} />}
                 <h2 className="text-2xl font-bold text-foreground mb-2">No clips found</h2>
                 <p className="text-muted-foreground mb-8">
                     {page > 1 ? 'You have reached the end of this list.' : 'Try removing a tag, or pick a suggestion while typing.'}

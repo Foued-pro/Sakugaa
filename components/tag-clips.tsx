@@ -4,6 +4,7 @@ import { PendingLabel } from '@/components/link-pending';
 import { Pagination } from '@/components/pagination';
 import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
 import { TagSearch } from '@/components/tag-search';
+import { TrackEmpty } from '@/components/page-views';
 import { getClipCount, getClips, PAGE_SIZE } from '@/lib/sakuga';
 
 /** Ce que l'adresse demande : page, tri et étiquettes cherchées. */
@@ -115,6 +116,7 @@ export async function TagClips({ tag, title, subtitle, basePath, state, withAnim
 
             {clips.length === 0 ? (
                 <div className="text-center py-24">
+                    {state.page === 1 && <TrackEmpty query={narrowed.join(' ')} />}
                     <h2 className="text-2xl font-bold text-foreground mb-2">No clips found</h2>
                     <p className="text-muted-foreground mb-8">{state.page > 1 && !filtered ? 'You have reached the end of this list.' : 'Try removing a tag.'}</p>
                     <Link href={filtered ? basePath : go({})} className="btn-smooth inline-flex px-7 py-3.5 rounded-full border border-white/15 bg-[#23232C] text-foreground text-sm font-semibold hover:bg-[#2E2E3A] hover:border-white/30">

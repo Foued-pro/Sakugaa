@@ -7,6 +7,7 @@ import { ClipCompare } from "@/components/clip-compare";
 import { Thumbnail, thumbnailClass } from "@/components/clip-thumbnail";
 import { LinkPending } from "@/components/link-pending";
 import type { ClipVersion } from "@/app/type/sakugabooru";
+import { track } from "@/lib/track";
 
 const pill = "btn-smooth inline-flex items-center justify-center gap-2 h-10 shrink-0 rounded-full border border-border bg-surface-muted text-sm font-semibold text-foreground hover:border-white/35";
 
@@ -59,6 +60,7 @@ export function ClipVersions({ versions, currentId }: { versions: ClipVersion[];
             document.querySelectorAll('video').forEach(video => video.pause());
             setComparing(true);
             dialogRef.current?.showModal();
+            track('compare');
         };
         window.addEventListener(OPEN_COMPARE, open);
         // Lien direct vers la comparaison, depuis l'accueil.

@@ -5,6 +5,8 @@ import "./globals.css";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
 import { AnalyticsConsent } from "@/components/analytics-consent";
+import { PageViews } from "@/components/page-views";
+import { Suspense } from "react";
 
 const dmSans = DM_Sans({
     subsets: ["latin"],
@@ -67,6 +69,7 @@ export default function RootLayout({
         {children}
         <Footer />
         <AnalyticsConsent />
+        <Suspense fallback={null}><PageViews /></Suspense>
         </body>
         </html>
     );

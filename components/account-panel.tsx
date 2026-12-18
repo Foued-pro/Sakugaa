@@ -122,6 +122,11 @@ export function AccountPanel() {
             {account.name && <Notifications />}
             <NameForm account={account} next={localPath(params.get('next'))} />
             <SessionCard />
+            {account.admin && (
+                <Link href="/admin" className="btn-smooth flex items-center justify-between rounded-2xl border border-border bg-card p-6 md:p-7 text-lg font-bold text-foreground hover:border-white/30">
+                    Site statistics <span aria-hidden="true">→</span>
+                </Link>
+            )}
             {account.admin && <Moderation />}
         </div>
     );

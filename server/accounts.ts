@@ -6,6 +6,7 @@
  */
 import { MAX_FAVORITES, mentions, parseComment, parseName, REPORT_REASONS } from '../lib/account-rules';
 import { rateLimitKey } from '../lib/rate-limit';
+import { collectStats, type AnalyticsEnv } from './analytics';
 import { saveAvatar, serveAvatar } from './avatar';
 import { allowed, isReady, siteOrigin, type AccountEnv, type ReadyEnv } from './env';
 import { finishLogin, startLogin } from './google';
@@ -229,6 +230,10 @@ async function moderate(request: Request, [kind, id = '', action]: string[], env
     if (now() - user.since > ADMIN_SESSION) return fail(403, 'recent');
     const columns = 'c.id, c.body, c.clip_id AS clipId, c.created_at AS createdAt, u.id AS userId, u.name, a.id AS avatar';
     const own = (row: { userId: string }) => ({ ...row, own: row.userId === user.id });
+    if (request.method === 'GET' && kind === 'stats') {
+        const days = new URL(request.url).searchParams.get('days') === '30' ? 30 : 7;
+        return json(await collectStats(env as AnalyticsEnv, days));
+    }
     if (request.method === 'GET' && kind === 'comments') {
         const before = parseId(new URL(request.url).searchParams.get('before')) ?? 1e12;
         const { results } = await env.DB.prepare(`

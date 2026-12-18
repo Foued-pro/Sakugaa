@@ -135,13 +135,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
 
     const url = `https://www.sakugabooru.com/data/${file}`;
     let overloaded = false;
+    let reason = '';
     const image = await (time ? frameAt(media, url, Number(time)) : firstFrame(media, url)).catch((error: unknown) => {
         overloaded = isOverloaded(error);
+        reason = error instanceof Error ? error.message : 'unknown error';
         console.warn('Image non extraite', file, error instanceof Error ? error.message : error);
         return null;
     });
     // Passager : rien n'est mémorisé, la prochaine visite réessaiera.
-    if (overloaded) return missing({ 'Cache-Control': 'no-store' });
+    // Note lue par worker.ts pour les statistiques, puis retirée.
+    if (overloaded) return missing({ 'Cache-Control': 'no-store', 'X-Sakugaa-Note': 'thumbnail: too many requests' });
     // Gardée pour toujours : aucune ville n'aura à la refaire.
     if (image) await store?.put(frameStoreKey(file, time), image, { httpMetadata: { contentType: 'image/jpeg' } }).catch(() => {});
     const response = image
@@ -150,5 +153,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
         : new Response('failed', { headers: { 'Content-Type': 'text/plain', 'Cache-Control': `public, max-age=${HOUR}` } });
     // Attendu : la page envoyée juste après doit trouver l'image dans le cache.
     await cache?.put(key, response.clone()).catch(() => {});
-    return image ? response : missing({ 'Cache-Control': `public, max-age=${HOUR}` });
+    return image ? response : missing({ 'Cache-Control': `public, max-age=${HOUR}`, 'X-Sakugaa-Note': `thumbnail: ${reason || 'no usable frame'}`.slice(0, 200) });
 }

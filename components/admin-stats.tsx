@@ -1,0 +1,290 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { GoogleButton } from "@/components/google-button";
+import { api, errorCode, useAccount } from "@/lib/account";
+import type { Stats } from "@/server/analytics";
+
+/* Couleurs validées sur la surface des cartes (outil de palette : contraste et daltonisme). */
+const HUMAN = '#338ced';
+const ROBOT = '#e76624';
+const GRID = '#2a2a33';
+const INK = '#8E8E99';
+
+const card = "rounded-2xl border border-border bg-card p-5 md:p-6";
+const number = new Intl.NumberFormat('fr-FR');
+const shortDay = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const fmt = (value: number) => number.format(Math.round(value));
+
+/** Nom lisible des résultats Cloudflare. */
+const OUTCOMES: Record<string, { label: string; normal: boolean }> = {
+    success: { label: 'Réussies', normal: true },
+    clientDisconnected: { label: 'Abandonnées par le visiteur (normal)', normal: true },
+    responseStreamDisconnected: { label: 'Réponse interrompue par le visiteur (normal)', normal: true },
+    exceededResources: { label: 'Coupées : calcul ou mémoire dépassé', normal: false },
+    exceededCpu: { label: 'Coupées : calcul dépassé', normal: false },
+    scriptThrewException: { label: 'Plantage du code', normal: false },
+    internal: { label: 'Erreur interne Cloudflare', normal: false },
+    loadShed: { label: 'Refusées : Cloudflare surchargé', normal: false },
+};
+
+interface Series { key: 'visitors' | 'views' | 'humans' | 'bots' | 'humanErrors' | 'botErrors' | 'accounts' | 'comments' | 'favorites'; label: string; color: string }
+
+/** Colonnes par jour, empilées quand il y a deux séries, avec une bulle au survol. */
+function Columns({ data, series, title }: { data: Stats['daily']; series: Series[]; title: string }) {
+    const [hover, setHover] = useState<number | null>(null);
+    const width = 720, height = 220, left = 44, bottom = 24, top = 8;
+    const totals = data.map(row => series.reduce((sum, s) => sum + row[s.key], 0));
+    const max = Math.max(1, ...totals);
+    const step = niceStep(max);
+    const ceiling = Math.ceil(max / step) * step;
+    const ticks = Array.from({ length: Math.round(ceiling / step) + 1 }, (_, i) => i * step);
+    const band = (width - left) / data.length;
+    const bar = Math.min(24, band * 0.6);
+    const y = (value: number) => top + (height - top - bottom) * (1 - value / ceiling);
+    const every = Math.ceil(data.length / 8);
+
+    return (
+        <figure className={card}>
+            <figcaption className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-sm font-bold text-foreground">{title}</span>
+                {series.length > 1 && (
+                    <span className="flex gap-4 text-xs text-muted-foreground">
+                        {series.map(s => (
+                            <span key={s.key} className="inline-flex items-center gap-1.5">
+                                <span className="w-2.5 h-2.5 rounded-sm" style={{ background: s.color }} aria-hidden="true" />{s.label}
+                            </span>
+                        ))}
+                    </span>
+                )}
+            </figcaption>
+            <div className="relative mt-4">
+                <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto" role="img" aria-label={title} onMouseLeave={() => setHover(null)}>
+                    {ticks.map(tick => (
+                        <g key={tick}>
+                            <line x1={left} x2={width} y1={y(tick)} y2={y(tick)} stroke={GRID} strokeWidth={1} />
+                            <text x={left - 8} y={y(tick)} dy="0.32em" textAnchor="end" fontSize={11} fill={INK}>{compact(tick)}</text>
+                        </g>
+                    ))}
+                    {data.map((row, i) => {
+                        const x = left + band * i + (band - bar) / 2;
+                        let base = 0;
+                        return (
+                            <g key={row.day}>
+                                {series.map((s, index) => {
+                                    const value = row[s.key];
+                                    if (!value) return null;
+                                    const from = y(base), to = y(base + value);
+                                    base += value;
+                                    const last = index === series.length - 1 || series.slice(index + 1).every(next => !row[next.key]);
+                                    // 2 px d'écart entre deux parties empilées.
+                                    const gap = index > 0 ? 2 : 0;
+                                    return <path key={s.key} d={columnPath(x, to, bar, Math.max(0, from - to - gap), last)} fill={s.color} />;
+                                })}
+                                {i % every === 0 && <text x={left + band * i + band / 2} y={height - 6} textAnchor="middle" fontSize={11} fill={INK}>{shortDay.format(new Date(row.day))}</text>}
+                                <rect x={left + band * i} y={0} width={band} height={height - bottom} fill="transparent" onMouseEnter={() => setHover(i)} />
+                            </g>
+                        );
+                    })}
+                    {hover !== null && <rect x={left + band * hover} y={top} width={band} height={height - top - bottom} fill="white" opacity={0.04} pointerEvents="none" />}
+                </svg>
+                {hover !== null && data[hover] && (
+                    <div className="pointer-events-none absolute top-0 z-10 rounded-xl border border-border bg-[#1c1c22] px-3 py-2 text-xs shadow-xl"
+                        style={{ left: `${Math.min(80, ((left + band * hover + band / 2) / width) * 100)}%`, transform: 'translateX(-50%)' }}>
+                        <p className="font-semibold text-foreground">{shortDay.format(new Date(data[hover].day))}</p>
+                        {series.map(s => (
+                            <p key={s.key} className="mt-1 flex items-center gap-1.5 text-muted-foreground">
+                                <span className="w-2 h-2 rounded-sm" style={{ background: s.color }} aria-hidden="true" />
+                                {s.label} : <span className="text-foreground tabular-nums">{fmt(data[hover]?.[s.key] ?? 0)}</span>
+                            </p>
+                        ))}
+                    </div>
+                )}
+            </div>
+        </figure>
+    );
+}
+
+/** Colonne à bout arrondi (4 px), carrée sur la ligne de base. */
+function columnPath(x: number, top: number, width: number, height: number, rounded: boolean): string {
+    const r = rounded ? Math.min(4, height, width / 2) : 0;
+    return `M${x},${top + height} V${top + r} Q${x},${top} ${x + r},${top} H${x + width - r} Q${x + width},${top} ${x + width},${top + r} V${top + height} Z`;
+}
+
+function niceStep(max: number): number {
+    const raw = max / 4;
+    const power = 10 ** Math.floor(Math.log10(raw));
+    return [1, 2, 5, 10].map(f => f * power).find(f => f >= raw) ?? power * 10;
+}
+
+const compact = (value: number) => value >= 10_000 ? `${Math.round(value / 1000)}k` : number.format(value);
+
+function Tile({ label, value, note, tone }: { label: string; value: number; note?: string; tone?: 'bad' | undefined }) {
+    return (
+        <div className={card}>
+            <p className="text-xs font-medium text-muted-foreground">{label}</p>
+            <p className={`mt-2 text-3xl font-bold tabular-nums ${tone === 'bad' ? 'text-rose-400' : 'text-foreground'}`}>{fmt(value)}</p>
+            {note && <p className="mt-1 text-xs text-muted-foreground">{note}</p>}
+        </div>
+    );
+}
+
+function Ranking({ title, rows, empty }: { title: string; rows: { label: React.ReactNode; value: number; key: string }[]; empty: string }) {
+    const max = Math.max(1, ...rows.map(row => row.value));
+    return (
+        <section className={card}>
+            <h3 className="text-sm font-bold text-foreground">{title}</h3>
+            {rows.length === 0 && <p className="mt-3 text-sm text-muted-foreground">{empty}</p>}
+            <ol className="mt-3 space-y-2 empty:hidden">
+                {rows.map(row => (
+                    <li key={row.key} className="relative overflow-hidden rounded-lg px-3 py-1.5 text-sm">
+                        <span className="absolute inset-y-0 left-0 bg-white/[0.05]" style={{ width: `${(row.value / max) * 100}%` }} aria-hidden="true" />
+                        <span className="relative flex justify-between gap-3">
+                            <span className="min-w-0 truncate text-foreground">{row.label}</span>
+                            <span className="shrink-0 tabular-nums text-muted-foreground">{fmt(row.value)}</span>
+                        </span>
+                    </li>
+                ))}
+            </ol>
+        </section>
+    );
+}
+
+export function AdminStats() {
+    const account = useAccount();
+    const [days, setDays] = useState<7 | 30>(7);
+    const [stats, setStats] = useState<Stats | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!account?.admin) return;
+        let live = true;
+        api<Stats>(`admin/stats?days=${days}`)
+            .then(data => { if (live) { setStats(data); setProblem(null); } })
+            .catch(error => { if (live) setProblem(errorCode(error)); });
+        return () => { live = false; };
+    }, [account?.admin, days]);
+
+    if (account === undefined) return <p className="text-muted-foreground">Chargement…</p>;
+    if (!account?.admin) return <p className="text-muted-foreground">Cette page n&apos;existe pas.</p>;
+    if (problem === 'recent') {
+        return (
+            <div className={card}>
+                <p className="mb-3 text-sm text-muted-foreground">Reconnecte-toi pour voir les statistiques.</p>
+                <GoogleButton next="/admin" />
+            </div>
+        );
+    }
+
+    const t = stats?.totals;
+    const botShare = t && t.humanRequests + t.botRequests ? Math.round((t.botRequests / (t.humanRequests + t.botRequests)) * 100) : 0;
+
+    return (
+        <div className="space-y-6">
+            <div className="flex flex-wrap items-center gap-2">
+                {([7, 30] as const).map(value => (
+                    <button key={value} type="button" onClick={() => { setStats(null); setDays(value); }} aria-pressed={days === value}
+                        className={`btn-smooth px-4 py-1.5 rounded-full text-sm font-medium border ${days === value ? 'bg-white text-black border-white' : 'bg-card text-muted-foreground border-border hover:border-white/30 hover:text-foreground'}`}>
+                        {value} jours
+                    </button>
+                ))}
+                {!stats && !problem && <span className="ml-2 text-sm text-muted-foreground">Chargement…</span>}
+            </div>
+
+            {problem && <p role="alert" className="text-sm text-rose-400">Impossible de charger les statistiques ({problem}).</p>}
+            {stats && !stats.configured && (
+                <p className={`${card} text-sm text-muted-foreground`}>
+                    Les statistiques de visite ne sont pas encore lisibles : il manque le jeton Cloudflare <code>CF_ANALYTICS_TOKEN</code>. Seuls les comptes, commentaires et favoris s&apos;affichent.
+                </p>
+            )}
+            {stats && stats.problems.length > 0 && (
+                <details className={`${card} text-sm text-muted-foreground`}>
+                    <summary className="cursor-pointer text-rose-400">Certaines données n&apos;ont pas pu être lues ({stats.problems.length})</summary>
+                    <ul className="mt-3 space-y-1 break-words">{stats.problems.map(item => <li key={item}>{item}</li>)}</ul>
+                </details>
+            )}
+
+            {stats && t && (
+                <>
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                        <Tile label="Visiteurs (humains)" value={t.visitors} note="Uniques par jour, additionnés" />
+                        <Tile label="Pages vues (humains)" value={t.views} />
+                        <Tile label="Requêtes de robots" value={t.botRequests} note={`${botShare} % de toutes les requêtes`} />
+                        <Tile label="Erreurs chez les humains" value={t.humanErrors} note={`Et ${fmt(t.botErrors)} chez les robots`} tone={t.humanErrors > 0 ? 'bad' : undefined} />
+                        <Tile label="Recherches" value={t.searches} note={`${fmt(t.emptySearches)} sans résultat`} />
+                        <Tile label="Comparaisons ouvertes" value={t.compares} />
+                        <Tile label="Comptes créés" value={t.accounts} note={`${fmt(t.totalAccounts)} au total`} />
+                        <Tile label="Messages de contact" value={t.contacts} note={`${fmt(t.comments)} commentaires, ${fmt(t.favorites)} favoris`} />
+                    </div>
+
+                    <Columns title="Visiteurs humains par jour" data={stats.daily} series={[{ key: 'visitors', label: 'Visiteurs', color: HUMAN }]} />
+                    <Columns title="Requêtes par jour : humains et robots" data={stats.daily} series={[{ key: 'humans', label: 'Humains', color: HUMAN }, { key: 'bots', label: 'Robots', color: ROBOT }]} />
+                    <Columns title="Erreurs serveur par jour" data={stats.daily} series={[{ key: 'humanErrors', label: 'Humains', color: HUMAN }, { key: 'botErrors', label: 'Robots', color: ROBOT }]} />
+
+                    <section className={card}>
+                        <h3 className="text-sm font-bold text-foreground">Erreurs serveur, par page</h3>
+                        {stats.errors.length === 0 && <p className="mt-3 text-sm text-muted-foreground">Aucune erreur serveur sur la période.</p>}
+                        {stats.errors.length > 0 && (
+                            <div className="mt-3 overflow-x-auto">
+                                <table className="w-full text-sm">
+                                    <thead className="text-left text-xs text-muted-foreground">
+                                        <tr><th className="py-2 pr-3 font-medium">Code</th><th className="py-2 pr-3 font-medium">Page</th><th className="py-2 pr-3 font-medium">Raison</th><th className="py-2 pr-3 font-medium text-right">Humains</th><th className="py-2 font-medium text-right">Robots</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        {stats.errors.map(row => (
+                                            <tr key={`${row.status}${row.path}${row.note}`} className="border-t border-border">
+                                                <td className="py-2 pr-3 tabular-nums">{row.status}</td>
+                                                <td className="py-2 pr-3 break-all">{row.path}</td>
+                                                <td className="py-2 pr-3 text-muted-foreground break-words">{row.note || '—'}</td>
+                                                <td className={`py-2 pr-3 text-right tabular-nums ${row.humans ? 'text-rose-400' : 'text-muted-foreground'}`}>{fmt(row.humans)}</td>
+                                                <td className="py-2 text-right tabular-nums text-muted-foreground">{fmt(row.bots)}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </section>
+
+                    <div className="grid lg:grid-cols-2 gap-4">
+                        <section className={card}>
+                            <h3 className="text-sm font-bold text-foreground">Vu par Cloudflare</h3>
+                            <p className="mt-1 text-xs text-muted-foreground">Y compris ce que le site ne voit pas lui-même : requêtes coupées, plantages.</p>
+                            {stats.outcomes === null && <p className="mt-3 text-sm text-muted-foreground">Indisponible.</p>}
+                            <ul className="mt-3 space-y-2 text-sm">
+                                {stats.outcomes?.map(row => {
+                                    const known = OUTCOMES[row.status];
+                                    return (
+                                        <li key={row.status} className="flex justify-between gap-3">
+                                            <span className={known?.normal === false ? 'text-rose-400' : 'text-foreground'}>{known?.label ?? row.status}</span>
+                                            <span className="tabular-nums text-muted-foreground">{fmt(row.requests)}</span>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </section>
+                        <Ranking title="Miniatures et autres incidents" empty="Rien à signaler."
+                            rows={stats.notes.map(row => ({ key: row.note, label: `${row.note} (${fmt(row.humans)} humains)`, value: row.humans + row.bots }))} />
+                    </div>
+
+                    <div className="grid lg:grid-cols-2 gap-4">
+                        <Ranking title="Pages les plus vues" empty="Pas encore de données."
+                            rows={stats.pages.map(row => ({ key: row.path + row.title, label: <Link href={row.path} className="hover:underline">{row.title || row.path}</Link>, value: row.views }))} />
+                        <Ranking title="Recherches" empty="Pas encore de recherche."
+                            rows={stats.searches.map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
+                        <Ranking title="Recherches sans résultat" empty="Aucune."
+                            rows={stats.empty.map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
+                        <Ranking title="Sites d'où viennent les visiteurs" empty="Pas encore de données."
+                            rows={stats.referrers.map(row => ({ key: row.host, label: row.host, value: row.count }))} />
+                        <Ranking title="Pays des visiteurs" empty="Pas encore de données."
+                            rows={stats.countries.map(row => ({ key: row.country, label: row.country, value: row.count }))} />
+                        <Ranking title="Robots les plus actifs" empty="Aucun robot."
+                            rows={stats.bots.map(row => ({ key: row.name, label: row.name, value: row.count }))} />
+                    </div>
+
+                </>
+            )}
+        </div>
+    );
+}

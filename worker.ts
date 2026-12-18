@@ -7,14 +7,16 @@
 import next from './.open-next/worker.js';
 import { frameKey, frameResponse, frameStoreKey, frameTime, type FrameStore } from './lib/frame-key';
 import { accountResponse } from './server/accounts';
-import type { AccountEnv } from './server/env';
+import { checkAlerts, logRequest, recordHit, type AnalyticsEnv } from './server/analytics';
 
-interface Env extends AccountEnv {
+interface Env extends AnalyticsEnv {
     VERSION?: { id: string };
     WORKER_SELF_REFERENCE?: { fetch(request: Request): Promise<Response> };
     FRAMES?: FrameStore;
 }
 interface Context { waitUntil(task: Promise<unknown>): void }
+/** Note laissée par une route pour les statistiques (« overloaded »…), retirée avant l'envoi. */
+const NOTE = 'x-sakugaa-note';
 
 const FRESH_MS = 600_000;
 /** Une page périmée est encore servie ce temps-là, pendant qu'une neuve se prépare. */
@@ -98,19 +100,42 @@ async function servePage(request: Request, url: URL, version: string, env: Env, 
     return response;
 }
 
+async function handle(request: Request, url: URL, env: Env, ctx: Context): Promise<Response> {
+    if (SCANNER.test(url.pathname)) return new Response('Not found', { status: 404 });
+    const account = await accountResponse(request, url, env, ctx);
+    if (account) return account;
+    if (request.method !== 'GET') return next.fetch(request, env, ctx);
+
+    const file = url.pathname.match(FRAME)?.[1];
+    if (file) return (await cachedFrame(url, file, env, ctx)) ?? next.fetch(request, env, ctx);
+
+    const isPage = !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/_next/') && !url.pathname.startsWith('/cdn-cgi/');
+    return isPage && env.VERSION?.id ? servePage(request, url, env.VERSION.id, env, ctx) : next.fetch(request, env, ctx);
+}
+
 const worker = {
     async fetch(request: Request, env: Env, ctx: Context): Promise<Response> {
         const url = new URL(request.url);
-        if (SCANNER.test(url.pathname)) return new Response('Not found', { status: 404 });
-        const account = await accountResponse(request, url, env, ctx);
-        if (account) return account;
-        if (request.method !== 'GET') return next.fetch(request, env, ctx);
+        if (url.pathname === '/api/hit') return recordHit(request, env);
+        let response: Response;
+        try {
+            response = await handle(request, url, env, ctx);
+        } catch (error) {
+            logRequest(env, request, url, 500, error instanceof Error ? error.message : 'exception');
+            throw error;
+        }
+        const note = response.headers.get(NOTE);
+        if (note) {
+            response = new Response(response.body, response);
+            response.headers.delete(NOTE);
+        }
+        logRequest(env, request, url, response.status, note ?? '');
+        return response;
+    },
 
-        const file = url.pathname.match(FRAME)?.[1];
-        if (file) return (await cachedFrame(url, file, env, ctx)) ?? next.fetch(request, env, ctx);
-
-        const isPage = !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/_next/') && !url.pathname.startsWith('/cdn-cgi/');
-        return isPage && env.VERSION?.id ? servePage(request, url, env.VERSION.id, env, ctx) : next.fetch(request, env, ctx);
+    /** Toutes les 15 minutes (voir « triggers » dans wrangler.jsonc). */
+    async scheduled(_controller: unknown, env: Env, ctx: Context) {
+        ctx.waitUntil(checkAlerts(env).catch(error => console.error('Alertes', error instanceof Error ? error.message : error)));
     },
 };
 

@@ -1,6 +1,7 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { contactEmail, parseContact } from '@/lib/contact';
 import { rateLimitKey } from '@/lib/rate-limit';
+import { recordServerEvent, type AnalyticsDataset } from '@/server/analytics';
 
 const SENDER = 'contact@sakugaa.com';
 const MAX_BODY = 30_000;
@@ -11,6 +12,7 @@ type ContactEnv = {
     CONTACT_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
     /** Adresse qui reçoit les messages : secret Cloudflare, le dépôt étant public. */
     CONTACT_EMAIL?: string;
+    ANALYTICS?: AnalyticsDataset;
 };
 
 const reply = (status: number) => Response.json({ ok: status === 200 }, { status });
@@ -92,6 +94,7 @@ export async function POST(request: Request) {
             replyTo: contact.email,
             ...contactEmail(contact),
         });
+        recordServerEvent(env, request, 'contact');
         return reply(200);
     } catch (error) {
         console.error('Contact : envoi refusé', (error as { code?: string }).code ?? 'inconnu');
