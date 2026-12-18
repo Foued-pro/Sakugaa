@@ -16,9 +16,15 @@
  *   blob9   ville (pages vues)
  *   blob10  appareil : mobile, tablet ou desktop (pages vues)
  *   double1 code de réponse (requêtes)
+ * Pour une requête (« req »), les blobs 6 à 9 disent plutôt qui appelle, pour reconnaître un robot caché :
+ *   blob6   version HTTP, blob7 réseau (opérateur ou hébergeur), blob8 navigateur annoncé, blob9 version du site
+ *
+ * Le déroulé des visites est à part, dans la base (voir visits.ts).
  */
-import { isReady, type AccountEnv } from './env';
+import { rateLimitKey } from '../lib/rate-limit';
+import { allowed, isReady, type AccountEnv } from './env';
 import { currentUser } from './session';
+import { collectVisits, KEEP_DAYS, prepareTables, recordStep, type VisitStats } from './visits';
 
 export interface AnalyticsDataset {
     writeDataPoint(point: { indexes?: string[]; blobs?: string[]; doubles?: number[] }): void;
@@ -29,9 +35,11 @@ export interface AnalyticsEnv extends AccountEnv {
     /** Jeton Cloudflare en lecture seule (« Account Analytics: Read »), pour relire les statistiques. */
     CF_ANALYTICS_TOKEN?: string;
     CF_ACCOUNT_ID?: string;
+    /** Version en ligne, et date de sa mise en ligne. */
+    VERSION?: { id: string; timestamp?: string };
 }
 
-interface CfProperties { country?: string; city?: string; verifiedBotCategory?: string }
+interface CfProperties { country?: string; city?: string; verifiedBotCategory?: string; httpProtocol?: string; asOrganization?: string }
 
 /** Robots qui se présentent comme tels, et outils qui ne sont pas des navigateurs. */
 const BOT_AGENT = /(bot|crawl|spider|slurp|scrape|fetch|preview|monitor|curl|wget|python|go-http|java\/|okhttp|axios|node-fetch|headless|lighthouse|facebookexternalhit|whatsapp|telegram|discord|embedly|vercel|uptime)/i;
@@ -105,9 +113,11 @@ export async function logRequest(env: AnalyticsEnv, request: Request, url: URL, 
     if (status < 500 && !note && await isAdmin(request, env)) return;
     const kind = requestKind(request, url);
     const path = kind === 'frame' && !note ? '/api/frame/*' : cut(url.pathname, 200);
+    const cf = (request as Request & { cf?: CfProperties }).cf;
     env.ANALYTICS?.writeDataPoint({
         indexes: ['req'],
-        blobs: [kind, path, cut(note, 200), country(request), botLabel(request)],
+        blobs: [kind, path, cut(note, 200), country(request), botLabel(request),
+            cf?.httpProtocol ?? '', cut(cf?.asOrganization ?? '', 80), cut(request.headers.get('user-agent') ?? '', 150), cut(env.VERSION?.id ?? '', 8)],
         doubles: [status],
     });
 }
@@ -122,7 +132,9 @@ async function visitor(env: AnalyticsEnv, request: Request): Promise<string> {
     return [...new Uint8Array(mac, 0, 8)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-const EVENTS = new Set(['compare', 'empty']);
+const EVENTS = new Set(['compare', 'empty', 'favorite', 'share', 'download', 'error']);
+/** Au-delà, la page est sans doute restée ouverte sans personne devant. */
+const MAX_SECONDS = 1_800;
 const SEARCH_PARAMS = ['search', 'tags'];
 
 /** Recherche contenue dans l'adresse d'une page : « /animations?search=fire » → « fire ». */
@@ -140,22 +152,38 @@ export async function recordHit(request: Request, env: AnalyticsEnv): Promise<Re
     if (request.method !== 'POST' || !env.ANALYTICS) return done;
     const raw = await request.text().catch(() => '');
     if (raw.length > 2_000) return done;
-    let body: { path?: unknown; title?: unknown; ref?: unknown; arrival?: unknown; event?: unknown; detail?: unknown };
+    let body: { path?: unknown; title?: unknown; ref?: unknown; arrival?: unknown; event?: unknown; detail?: unknown; seconds?: unknown };
     try { body = JSON.parse(raw); } catch { return done; }
     if (typeof body.path !== 'string' || !body.path.startsWith('/')) return done;
     if (await isAdmin(request, env)) return done;
 
     const address = new URL(body.path, 'https://sakugaa.com');
+    const person = await visitor(env, request);
+    const path = cut(address.pathname, 200);
+    if (body.event === 'time') {
+        const seconds = Math.round(Number(body.seconds));
+        if (seconds >= 0) await saveStep(env, request, { visitor: person, kind: 'time', path, detail: '', title: '', seconds: Math.min(MAX_SECONDS, seconds), source: '' });
+        return done;
+    }
     const event = typeof body.event === 'string' && EVENTS.has(body.event) ? body.event : null;
     const detail = typeof body.detail === 'string' ? cut(body.detail.trim(), 200) : '';
     const source = !event && body.arrival === true ? sourceOf(address, body.ref) : '';
     const title = typeof body.title === 'string' ? cut(body.title.replace(/\s*\|\s*Sakugaa$/, ''), 150) : '';
     env.ANALYTICS.writeDataPoint({
         indexes: [event ? 'event' : 'view'],
-        blobs: [event ?? 'view', cut(address.pathname, 200), event ? detail : searchOf(address), country(request), botLabel(request), await visitor(env, request), source, title, ...(event ? [] : [city(request), deviceOf(request)])],
+        blobs: [event ?? 'view', path, event ? detail : searchOf(address), country(request), botLabel(request), person, source, title, ...(event ? [] : [city(request), deviceOf(request)])],
         doubles: [0],
     });
+    await saveStep(env, request, { visitor: person, kind: event ?? 'view', path, detail: event ? detail : searchOf(address), title, seconds: 0, source });
     return done;
+}
+
+/** Étape d'une visite. Les robots n'en ont pas, et une même adresse ne peut pas remplir la base. */
+async function saveStep(env: AnalyticsEnv, request: Request, step: Pick<Parameters<typeof recordStep>[1], 'visitor' | 'kind' | 'path' | 'detail' | 'title' | 'seconds' | 'source'>) {
+    if (!env.DB || botLabel(request)) return;
+    if (!await allowed(env.ACCOUNT_LIMIT, `hit:${rateLimitKey(request)}`).catch(() => true)) return;
+    await recordStep(env.DB, { ...step, country: country(request), device: deviceOf(request) })
+        .catch(error => console.error('Visite', error instanceof Error ? error.message : error));
 }
 
 /** Événement noté par le serveur lui-même (message de contact…). */
@@ -183,12 +211,12 @@ async function sql(env: AnalyticsEnv, query: string): Promise<Row[]> {
 }
 
 /** Résultats des appels du Worker vus par Cloudflare, dont ceux que le Worker ne voit pas (calcul dépassé…). */
-async function outcomes(env: AnalyticsEnv, from: Date, unit: 'date' | 'datetimeHour' = 'date'): Promise<{ date: string; status: string; requests: number }[]> {
+async function outcomes(env: AnalyticsEnv, from: Date): Promise<{ date: string; status: string; requests: number }[]> {
     const query = `query($account: String!, $from: Time!, $to: Time!) {
         viewer { accounts(filter: { accountTag: $account }) {
             workersInvocationsAdaptive(limit: 10000, filter: { scriptName: "sakugaa", datetime_geq: $from, datetime_leq: $to }) {
                 sum { requests }
-                dimensions { date: ${unit} status }
+                dimensions { date: datetimeHour status }
             }
         } }
     }`;
@@ -225,6 +253,14 @@ function slotsBack(count: number, hourly: boolean): string[] {
 const isoOf = (value: unknown) => `${String(value).replace(' ', 'T').slice(0, 19)}Z`;
 const later = (a: string, b: string) => a > b ? a : b;
 
+/** Un problème est « en cours » s'il est revenu depuis la dernière mise en ligne, et il y a moins de 6 heures. */
+const CURRENT_HOURS = 6;
+export function currentSince(env: AnalyticsEnv): string {
+    const recent = new Date(Date.now() - CURRENT_HOURS * HOUR * 1000).toISOString();
+    const deployed = env.VERSION?.timestamp ? new Date(env.VERSION.timestamp) : null;
+    return deployed && !Number.isNaN(deployed.getTime()) ? later(recent, deployed.toISOString()) : recent;
+}
+
 async function settle<T>(task: Promise<T>, fallback: T, problems: string[], label: string): Promise<T> {
     try {
         return await task;
@@ -239,6 +275,9 @@ export interface Stats {
     hourly: boolean;
     configured: boolean;
     problems: string[];
+    /** Mise en ligne de la version actuelle, en ISO ; vide si inconnue. */
+    deployedAt: string;
+    visits: VisitStats | null;
     totals: { visitors: number; views: number; humanRequests: number; botRequests: number; humanErrors: number; botErrors: number; searches: number; compares: number; emptySearches: number; contacts: number; accounts: number; comments: number; favorites: number; totalAccounts: number };
     daily: { day: string; visitors: number; views: number; humans: number; bots: number; humanErrors: number; botErrors: number; cut: number; accounts: number; comments: number; favorites: number }[];
     pages: { path: string; title: string; views: number }[];
@@ -249,13 +288,13 @@ export interface Stats {
     cities: { city: string; country: string; count: number }[];
     devices: { device: string; count: number }[];
     bots: { name: string; count: number }[];
-    /** « last » : quart d'heure de la dernière fois, en ISO. */
-    errors: { status: number; kind: string; path: string; note: string; humans: number; bots: number; last: string }[];
+    /** « last » : quart d'heure de la dernière fois, en ISO. « recent » : combien de fois depuis que c'est « en cours » (voir currentSince), chez les humains. */
+    errors: { status: number; kind: string; path: string; note: string; humans: number; bots: number; last: string; recent: number }[];
     /** « path » : le cas le plus récent. */
-    notes: { note: string; humans: number; bots: number; last: string; path: string }[];
+    notes: { note: string; humans: number; bots: number; last: string; path: string; recent: number }[];
     /** Derniers comptes créés : le pseudo est public, la base ne contient ni nom réel ni e-mail. */
     members: { name: string | null; createdAt: number }[];
-    outcomes: { status: string; requests: number }[] | null;
+    outcomes: { status: string; requests: number; recent: number }[] | null;
 }
 
 /** Un seul jour demandé : les 24 dernières heures, heure par heure. */
@@ -268,6 +307,7 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
     const period = `timestamp >= toDateTime(${since})`;
     const day = `toStartOfInterval(timestamp, INTERVAL '1' ${hourly ? 'HOUR' : 'DAY'})`;
     const quarter = `toStartOfInterval(timestamp, INTERVAL '15' MINUTE)`;
+    const current = currentSince(env);
     const configured = Boolean(env.CF_ANALYTICS_TOKEN && env.CF_ACCOUNT_ID);
     const q = (label: string, query: string) => configured ? settle(sql(env, query), [], problems, label) : Promise.resolve([] as Row[]);
     const db = env.DB!;
@@ -276,7 +316,7 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         [], problems, table,
     );
 
-    const [requests, visitors, pages, searches, events, empty, referrers, countries, cities, devices, errors, notes, users, comments, favorites, totalAccounts, cloud, members] = await Promise.all([
+    const [requests, visitors, pages, searches, events, empty, referrers, countries, cities, devices, errors, notes, users, comments, favorites, totalAccounts, cloud, members, visits] = await Promise.all([
         q('requêtes', `SELECT ${day} AS day, blob5 AS bot, double1 >= 500 AS failed, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND ${period} GROUP BY day, bot, failed`),
         q('visiteurs', `SELECT ${day} AS day, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY day, visitor LIMIT 50000`),
         q('pages', `SELECT blob2 AS path, blob8 AS title, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY path, title ORDER BY n DESC LIMIT 15`),
@@ -293,8 +333,9 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         perDay('comments', 'created_at'),
         perDay('favorites', 'added_at'),
         settle(db.prepare('SELECT count(*) AS n FROM users').first<{ n: number }>().then(row => row?.n ?? 0), 0, problems, 'comptes'),
-        configured ? settle(outcomes(env, new Date(since * 1000), hourly ? 'datetimeHour' : 'date'), null, problems, 'Cloudflare') : Promise.resolve(null),
+        configured ? settle(outcomes(env, new Date(since * 1000)), null, problems, 'Cloudflare') : Promise.resolve(null),
         settle(db.prepare('SELECT name, created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 20').all<Stats['members'][number]>().then(r => r.results), [], problems, 'pseudos'),
+        settle<VisitStats | null>(collectVisits(db, since), null, problems, 'visites'),
     ]);
 
     const list = slotsBack(hourly ? 24 : days, hourly);
@@ -329,22 +370,27 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
     const grouped = new Map<string, Stats['errors'][number]>();
     for (const row of errors) {
         const key = `${row.status}|${row.path}|${row.note}`;
-        const entry = grouped.get(key) ?? { status: n(row.status), kind: String(row.kind), path: String(row.path), note: String(row.note), humans: 0, bots: 0, last: '' };
+        const entry = grouped.get(key) ?? { status: n(row.status), kind: String(row.kind), path: String(row.path), note: String(row.note), humans: 0, bots: 0, last: '', recent: 0 };
         entry[row.bot ? 'bots' : 'humans'] += n(row.n);
+        if (!row.bot && isoOf(row.slot) >= current) entry.recent += n(row.n);
         entry.last = later(entry.last, isoOf(row.slot));
         grouped.set(key, entry);
     }
     const noteMap = new Map<string, Stats['notes'][number]>();
     for (const row of notes) {
-        const entry = noteMap.get(String(row.note)) ?? { note: String(row.note), humans: 0, bots: 0, last: '', path: '' };
+        const entry = noteMap.get(String(row.note)) ?? { note: String(row.note), humans: 0, bots: 0, last: '', path: '', recent: 0 };
         entry[row.bot ? 'bots' : 'humans'] += n(row.n);
+        if (isoOf(row.slot) >= current) entry.recent += n(row.n);
         if (isoOf(row.slot) >= entry.last) entry.path = String(row.path);
         entry.last = later(entry.last, isoOf(row.slot));
         noteMap.set(entry.note, entry);
     }
-    const cloudTotals = new Map<string, number>();
+    const cloudTotals = new Map<string, { requests: number; recent: number }>();
     for (const row of cloud ?? []) {
-        cloudTotals.set(row.status, (cloudTotals.get(row.status) ?? 0) + row.requests);
+        const total = cloudTotals.get(row.status) ?? { requests: 0, recent: 0 };
+        total.requests += row.requests;
+        if (isoOf(row.date) >= current) total.recent += row.requests;
+        cloudTotals.set(row.status, total);
         const entry = daily.get(slotOf(row.date, hourly));
         if (entry && CUT.has(row.status)) entry.cut += row.requests;
     }
@@ -357,6 +403,8 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         hourly,
         configured,
         problems,
+        deployedAt: env.VERSION?.timestamp ?? '',
+        visits,
         totals: {
             visitors: people.size, views: sum('views'), humanRequests: sum('humans'), botRequests: sum('bots'),
             humanErrors: sum('humanErrors'), botErrors: sum('botErrors'),
@@ -372,11 +420,52 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         cities: cities.map(row => ({ city: String(row.city), country: String(row.country), count: n(row.n) })),
         devices: devices.map(row => ({ device: String(row.device), count: n(row.n) })),
         bots: [...bots].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 15),
-        errors: [...grouped.values()].sort((a, b) => b.humans - a.humans || b.bots - a.bots).slice(0, 30),
+        errors: [...grouped.values()].sort((a, b) => b.recent - a.recent || b.humans - a.humans || b.bots - a.bots).slice(0, 30),
         notes: [...noteMap.values()].sort((a, b) => b.humans + b.bots - a.humans - a.bots).slice(0, 15),
         members,
-        outcomes: cloud ? [...cloudTotals].map(([status, requests]) => ({ status, requests })).sort((a, b) => b.requests - a.requests) : null,
+        outcomes: cloud ? [...cloudTotals].map(([status, counts]) => ({ status, ...counts })).sort((a, b) => b.requests - a.requests) : null,
     };
+}
+
+/* ---------- Résumés ---------- */
+
+const QUARTER = 900;
+const SNAPSHOT_DAYS = 90;
+
+/** Qui appelle : pays, réseaux, versions HTTP, navigateurs et pages, pour reconnaître un robot qui se cache. */
+async function callers(env: AnalyticsEnv, period: string): Promise<Record<string, Row[]>> {
+    const columns = { pays: 'blob4', reseaux: 'blob7', http: 'blob6', navigateurs: 'blob8', pages: 'blob2' };
+    const entries = await Promise.all(Object.entries(columns).map(async ([name, column]) => [name, await sql(env,
+        `SELECT ${column} AS name, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND blob5 = '' AND ${column} != '' AND ${period} GROUP BY name ORDER BY n DESC LIMIT 8`).catch(() => [])] as const));
+    return Object.fromEntries(entries);
+}
+
+/**
+ * Toutes les 15 minutes, un résumé est gardé dans la base, avec les statistiques des 24 dernières heures
+ * une fois par heure. Relu avec « npm run stats », sans passer par la page /admin.
+ */
+export async function saveSnapshot(env: AnalyticsEnv): Promise<void> {
+    if (!env.CF_ANALYTICS_TOKEN || !env.CF_ACCOUNT_ID || !env.DB) return;
+    const at = Math.floor(Date.now() / 1000 / QUARTER) * QUARTER;
+    const period = `timestamp >= toDateTime(${at - QUARTER}) AND timestamp < toDateTime(${at})`;
+    const problems: string[] = [];
+    const [requests, incidents, who, cloud, day] = await Promise.all([
+        settle(sql(env, `SELECT blob5 AS bot, double1 AS status, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND ${period} GROUP BY bot, status ORDER BY n DESC LIMIT 60`), [], problems, 'requêtes'),
+        settle(sql(env, `SELECT double1 AS status, blob2 AS path, blob3 AS note, blob5 AS bot, blob8 AS browser, blob9 AS version, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND (double1 >= 500 OR blob3 != '') AND ${period} GROUP BY status, path, note, bot, browser, version ORDER BY status DESC, n DESC LIMIT 25`), [], problems, 'incidents'),
+        callers(env, period),
+        settle(outcomes(env, new Date(Date.now() - HOUR * 1000)), [], problems, 'Cloudflare'),
+        at % HOUR === 0 ? settle<Stats | null>(collectStats(env, 1), null, problems, '24 heures') : null,
+    ]);
+    // Le déroulé des visites n'est gardé que 30 jours : seuls ses totaux vont dans le résumé.
+    if (day?.visits) day.visits.recent = [];
+    const quarter = { version: env.VERSION?.id ?? '', deployedAt: env.VERSION?.timestamp ?? '', requests, incidents, callers: who, cloudflareLastHour: cloud, problems };
+    await prepareTables(env.DB);
+    const now = Math.floor(Date.now() / 1000);
+    await env.DB.batch([
+        env.DB.prepare('INSERT OR REPLACE INTO snapshots (at, quarter, day) VALUES (?, ?, ?)').bind(at, JSON.stringify(quarter), day && JSON.stringify(day)),
+        env.DB.prepare('DELETE FROM snapshots WHERE at < ?').bind(now - SNAPSHOT_DAYS * DAY),
+        env.DB.prepare('DELETE FROM steps WHERE at < ?').bind(now - KEEP_DAYS * DAY),
+    ]);
 }
 
 /* ---------- Alertes ---------- */
@@ -431,10 +520,14 @@ export async function checkAlerts(env: AnalyticsEnv): Promise<void> {
     }
     if (slots >= SURGE_HISTORY && total >= SURGE_MIN && total >= average * SURGE_FACTOR) {
         const top = [...robots].sort((a, b) => b[1] - a[1]).slice(0, 5);
+        const who = await callers(env, `timestamp > NOW() - INTERVAL '15' MINUTE`);
+        const labels = { pays: 'Pays', reseaux: 'Réseaux', http: 'Version HTTP', pages: 'Pages' };
         alerts.push({ kind: 'surge', subject: `afflux de ${total} requêtes en 15 minutes`, lines: [
             `${total} requêtes ces 15 dernières minutes, contre ${Math.round(average)} en moyenne par quart d'heure depuis 24 heures (Google, Bing et les appels du site à lui-même ne sont pas comptés).`,
             `Dont ${humans} de visiteurs et ${total - humans} de robots reconnus. Une attaque peut se faire passer pour des visiteurs.`,
             ...(top.length ? ['', 'Robots les plus actifs :', ...top.map(([name, count]) => `- ${name} : ${count}`)] : []),
+            '', 'Qui appelle, hors robots reconnus :',
+            ...Object.entries(labels).map(([key, label]) => `- ${label} : ${(who[key] ?? []).slice(0, 4).map(row => `${row.name} (${n(row.n)})`).join(', ') || 'inconnu'}`),
             '', 'Si ce sont des robots inconnus, tu peux les bloquer dans Cloudflare : sakugaa.com > Security > Security rules.',
         ] });
     }

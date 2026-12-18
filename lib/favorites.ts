@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { api, loadAccount } from "@/lib/account";
 import { MAX_FAVORITES } from "@/lib/account-rules";
 import type { ClipCardData } from "@/app/type/sakugabooru";
+import { track } from '@/lib/track';
 
 const STORAGE_KEY = 'sakugaa-favorites';
 /** Compte auquel cette liste appartient déjà ; absent, elle reste à envoyer. */
@@ -78,6 +79,7 @@ export async function toggleFavorite({ id, title, animators, score, isVideo, vid
     const removing = read().some(saved => saved.id === id);
     const apply = (remove: boolean) => save(remove ? without(id) : [clip, ...without(id)]);
     apply(removing);
+    if (!removing) track('favorite');
 
     if (!await loadAccount()) {
         localStorage.removeItem(OWNER_KEY);

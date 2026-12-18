@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AdminVisits } from "@/components/admin-visits";
 import { GoogleButton } from "@/components/google-button";
 import { api, errorCode, useAccount } from "@/lib/account";
 import type { Stats } from "@/server/analytics";
@@ -188,6 +189,93 @@ function Ranking({ title, rows, empty }: { title: string; rows: { label: React.R
     );
 }
 
+type ErrorRow = Stats['errors'][number];
+type NoteRow = Stats['notes'][number];
+/** En dessous, quelques requêtes coupées ne sont pas un problème. */
+const MIN_CUTS = 5;
+
+/** Ce qui ne va pas maintenant, ou « Tout va bien ». */
+function Health({ stats }: { stats: Stats }) {
+    const errors = stats.errors.filter(row => row.recent > 0);
+    const cuts = (stats.outcomes ?? []).filter(row => OUTCOMES[row.status]?.normal === false && row.recent >= MIN_CUTS);
+    const problems = [
+        ...errors.map(row => ({ key: `${row.status}${row.path}${row.note}`, text: `${fmt(row.recent)} ${row.recent > 1 ? 'erreurs' : 'erreur'} ${row.status} sur ${row.path}`, reason: explain(row.note) })),
+        ...cuts.map(row => ({ key: row.status, text: `${OUTCOMES[row.status]?.label ?? row.status} : ${fmt(row.recent)}`, reason: 'Vu par Cloudflare, visiteurs et robots confondus.' })),
+    ];
+    const unknown = !stats.configured || stats.outcomes === null || stats.problems.length > 0;
+    return (
+        <section className={`rounded-2xl border p-5 md:p-6 ${problems.length ? 'border-rose-400/40 bg-rose-500/10' : unknown ? 'border-border bg-card' : 'border-emerald-400/30 bg-emerald-500/10'}`}>
+            <h2 className="text-lg font-bold text-foreground">
+                {problems.length ? `${problems.length} ${problems.length > 1 ? 'problèmes' : 'problème'} en cours` : unknown ? 'État inconnu : des données manquent' : 'Tout va bien'}
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+                Depuis la dernière mise en ligne{stats.deployedAt && ` (${moment.format(new Date(stats.deployedAt))})`}, et sur 6 heures au plus. Ce qui n&apos;est pas revenu depuis est rangé dans « Anciennes ».
+            </p>
+            <ul className="mt-3 space-y-2 text-sm empty:hidden">
+                {problems.slice(0, 8).map(item => <li key={item.key}><span className="font-medium text-foreground break-words">{item.text}</span><span className="block text-muted-foreground break-words">{item.reason}</span></li>)}
+            </ul>
+        </section>
+    );
+}
+
+function ErrorTable({ rows }: { rows: ErrorRow[] }) {
+    return (
+        <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+                <thead className="text-left text-xs text-muted-foreground">
+                    <tr><th className="py-2 pr-3 font-medium">Code</th><th className="py-2 pr-3 font-medium">Page</th><th className="py-2 pr-3 font-medium">Raison</th><th className="py-2 pr-3 font-medium">Dernière fois</th><th className="py-2 pr-3 font-medium text-right">Humains</th><th className="py-2 font-medium text-right">Robots</th></tr>
+                </thead>
+                <tbody>
+                    {rows.map(row => (
+                        <tr key={`${row.status}${row.path}${row.note}`} className="border-t border-border">
+                            <td className="py-2 pr-3 tabular-nums">{row.status}</td>
+                            <td className="py-2 pr-3 break-all">{row.path}</td>
+                            <td className="py-2 pr-3 text-muted-foreground break-words">
+                                {row.note ? <>{explain(row.note)}{explain(row.note) !== row.note && <code className="block text-xs opacity-70">{row.note}</code>}</>
+                                    : row.last < REASONS_SINCE ? 'Pas notée : erreur d\'avant la correction' : 'Raison inconnue.'}
+                            </td>
+                            <td className="py-2 pr-3 whitespace-nowrap tabular-nums text-muted-foreground">{moment.format(new Date(row.last))}</td>
+                            <td className={`py-2 pr-3 text-right tabular-nums ${row.recent ? 'text-rose-400' : 'text-muted-foreground'}`}>{fmt(row.humans)}</td>
+                            <td className="py-2 text-right tabular-nums text-muted-foreground">{fmt(row.bots)}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
+function NoteList({ rows }: { rows: NoteRow[] }) {
+    return (
+        <ul className="mt-3 space-y-4 text-sm">
+            {rows.map(row => (
+                <li key={row.note}>
+                    <p className="flex justify-between gap-3">
+                        <span className="text-foreground">{explain(row.note)}</span>
+                        <span className="shrink-0 tabular-nums text-muted-foreground">{fmt(row.humans + row.bots)}</span>
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground break-words">
+                        {fmt(row.humans)} humains · dernière fois {moment.format(new Date(row.last))} · <code>{row.note}</code>
+                        {videoOf(row.path) && <> · <a href={videoOf(row.path)} target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">voir la vidéo</a></>}
+                        {row.path && !row.path.startsWith('/api/') && <> · {row.path}</>}
+                    </p>
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+/** Ce qui n'est pas revenu depuis la dernière mise en ligne : gardé, mais replié. */
+function Old({ count, children }: { count: number; children: React.ReactNode }) {
+    if (!count) return null;
+    return (
+        <details className="mt-4 border-t border-border pt-3 opacity-70">
+            <summary className="cursor-pointer text-sm text-muted-foreground">Anciennes, plus revues ({count})</summary>
+            {children}
+        </details>
+    );
+}
+
 export function AdminStats() {
     const account = useAccount();
     const [days, setDays] = useState<1 | 7 | 30>(1);
@@ -245,16 +333,19 @@ export function AdminStats() {
 
             {stats && t && (
                 <>
+                    <Health stats={stats} />
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                         <Tile label="Visiteurs (humains)" value={t.visitors} note={stats.hourly ? 'Uniques, sans toi' : 'Uniques par jour, additionnés, sans toi'} />
                         <Tile label="Pages vues (humains)" value={t.views} />
                         <Tile label="Requêtes de robots" value={t.botRequests} note={`${botShare} % de toutes les requêtes`} />
-                        <Tile label="Erreurs chez les humains" value={t.humanErrors} note={`Et ${fmt(t.botErrors)} chez les robots`} tone={t.humanErrors > 0 ? 'bad' : undefined} />
+                        <Tile label="Erreurs chez les humains" value={t.humanErrors} note={`Dont ${fmt(stats.errors.reduce((sum, row) => sum + row.recent, 0))} en cours. Et ${fmt(t.botErrors)} chez les robots`} tone={stats.errors.some(row => row.recent > 0) ? 'bad' : undefined} />
                         <Tile label="Recherches" value={t.searches} note={`${fmt(t.emptySearches)} sans résultat`} />
                         <Tile label="Comparaisons ouvertes" value={t.compares} />
                         <Tile label="Comptes créés" value={t.accounts} note={`${fmt(t.totalAccounts)} au total`} />
                         <Tile label="Messages de contact" value={t.contacts} note={`${fmt(t.comments)} commentaires, ${fmt(t.favorites)} favoris`} />
                     </div>
+
+                    {stats.visits && <AdminVisits visits={stats.visits} />}
 
                     <div className="grid lg:grid-cols-2 gap-4">
                         <section className={card}>
@@ -266,7 +357,7 @@ export function AdminStats() {
                                     const known = OUTCOMES[row.status];
                                     return (
                                         <li key={row.status} className="flex justify-between gap-3">
-                                            <span className={known?.normal === false ? 'text-rose-400' : 'text-foreground'}>{known?.label ?? row.status}</span>
+                                            <span className={known?.normal === false ? row.recent >= MIN_CUTS ? 'text-rose-400' : 'text-muted-foreground' : 'text-foreground'}>{known?.label ?? row.status}{known?.normal === false && row.recent < MIN_CUTS && ' · ancien'}</span>
                                             <span className="tabular-nums text-muted-foreground">{fmt(row.requests)}</span>
                                         </li>
                                     );
@@ -276,52 +367,17 @@ export function AdminStats() {
                         <section className={card}>
                             <h3 className="text-sm font-bold text-foreground">Miniatures et autres incidents</h3>
                             <p className="mt-1 text-xs text-muted-foreground">Sans gravité : la page marche, et une miniature ratée garde l&apos;image de Sakugabooru.</p>
-                            {stats.notes.length === 0 && <p className="mt-3 text-sm text-muted-foreground">Rien à signaler.</p>}
-                            <ul className="mt-3 space-y-4 text-sm empty:hidden">
-                                {stats.notes.map(row => (
-                                    <li key={row.note}>
-                                        <p className="flex justify-between gap-3">
-                                            <span className="text-foreground">{explain(row.note)}</span>
-                                            <span className="shrink-0 tabular-nums text-muted-foreground">{fmt(row.humans + row.bots)}</span>
-                                        </p>
-                                        <p className="mt-0.5 text-xs text-muted-foreground break-words">
-                                            {fmt(row.humans)} humains · dernière fois {moment.format(new Date(row.last))} · <code>{row.note}</code>
-                                            {videoOf(row.path) && <> · <a href={videoOf(row.path)} target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">voir la vidéo</a></>}
-                                            {row.path && !row.path.startsWith('/api/') && <> · {row.path}</>}
-                                        </p>
-                                    </li>
-                                ))}
-                            </ul>
+                            {!stats.notes.some(row => row.recent) && <p className="mt-3 text-sm text-muted-foreground">Rien en ce moment.</p>}
+                            {stats.notes.some(row => row.recent) && <NoteList rows={stats.notes.filter(row => row.recent)} />}
+                            <Old count={stats.notes.filter(row => !row.recent).length}><NoteList rows={stats.notes.filter(row => !row.recent)} /></Old>
                         </section>
                     </div>
 
                     <section className={card}>
                         <h3 className="text-sm font-bold text-foreground">Erreurs serveur, par page</h3>
-                        {stats.errors.length === 0 && <p className="mt-3 text-sm text-muted-foreground">Aucune erreur serveur sur la période.</p>}
-                        {stats.errors.length > 0 && (
-                            <div className="mt-3 overflow-x-auto">
-                                <table className="w-full text-sm">
-                                    <thead className="text-left text-xs text-muted-foreground">
-                                        <tr><th className="py-2 pr-3 font-medium">Code</th><th className="py-2 pr-3 font-medium">Page</th><th className="py-2 pr-3 font-medium">Raison</th><th className="py-2 pr-3 font-medium">Dernière fois</th><th className="py-2 pr-3 font-medium text-right">Humains</th><th className="py-2 font-medium text-right">Robots</th></tr>
-                                    </thead>
-                                    <tbody>
-                                        {stats.errors.map(row => (
-                                            <tr key={`${row.status}${row.path}${row.note}`} className="border-t border-border">
-                                                <td className="py-2 pr-3 tabular-nums">{row.status}</td>
-                                                <td className="py-2 pr-3 break-all">{row.path}</td>
-                                                <td className="py-2 pr-3 text-muted-foreground break-words">
-                                                    {row.note ? <>{explain(row.note)}{explain(row.note) !== row.note && <code className="block text-xs opacity-70">{row.note}</code>}</>
-                                                        : row.last < REASONS_SINCE ? 'Pas notée : erreur d\'avant la correction' : 'Raison inconnue.'}
-                                                </td>
-                                                <td className="py-2 pr-3 whitespace-nowrap tabular-nums text-muted-foreground">{moment.format(new Date(row.last))}</td>
-                                                <td className={`py-2 pr-3 text-right tabular-nums ${row.humans ? 'text-rose-400' : 'text-muted-foreground'}`}>{fmt(row.humans)}</td>
-                                                <td className="py-2 text-right tabular-nums text-muted-foreground">{fmt(row.bots)}</td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
+                        {!stats.errors.some(row => row.recent) && <p className="mt-3 text-sm text-muted-foreground">Aucune erreur en cours chez les visiteurs.</p>}
+                        {stats.errors.some(row => row.recent) && <ErrorTable rows={stats.errors.filter(row => row.recent)} />}
+                        <Old count={stats.errors.filter(row => !row.recent).length}><ErrorTable rows={stats.errors.filter(row => !row.recent)} /></Old>
                     </section>
 
                     <div className="grid lg:grid-cols-2 gap-4 empty:hidden">

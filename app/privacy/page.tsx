@@ -32,10 +32,19 @@ export default function PrivacyPage() {
                 <CookieSettingsButton className="btn-smooth h-10 px-5 rounded-full border border-border bg-surface-muted text-sm font-medium text-foreground hover:bg-white/10" />
                 <p>
                     Separately, and without any cookie, the site counts its own visits: the page viewed, the search typed,
-                    the country and city, the type of device, the website you came from, and whether the request comes from a robot. To count
-                    visitors per day, it keeps a code computed from your IP address and browser that changes every day
-                    and cannot lead back to you. Your IP address itself is not stored. These counts are kept for three
-                    months in Cloudflare, are only used to run and improve the site, and rely on our legitimate interest.
+                    the country and city, the type of device and browser, the network provider, the website you came from, and
+                    whether the request comes from a robot. To tell visits apart, it uses a code computed from your IP address
+                    and browser that changes every day. Your IP address itself is not stored.
+                </p>
+                <p>
+                    To know if people enjoy the site, we also note the steps of each visit: the pages opened and how long they
+                    stay on screen, searches, errors, and whether you compare, save, share or download a clip. We do not link
+                    this to your account or your name.
+                </p>
+                <p>
+                    The steps of a visit are deleted after 30 days, and the counts after three months. They are stored with
+                    Cloudflare, only used to run and improve the site, and rely on our legitimate interest. You can object
+                    through the <Link href="/contact" className={legalLink}>contact page</Link>.
                 </p>
             </LegalSection>
 

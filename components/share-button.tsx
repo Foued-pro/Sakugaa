@@ -2,6 +2,7 @@
 
 import { Check, Share2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { track } from "@/lib/track";
 import { pagePlayer, playerLink, type PlayerStart } from "@/lib/player-link";
 
 /** Partage sur téléphone, copie du lien ailleurs. « copied » redevient faux tout seul. */
@@ -15,6 +16,7 @@ export function useShareLink(clipId: number, title: string) {
     }, [copied]);
 
     const share = async (moment: PlayerStart) => {
+        track('share');
         const url = new URL(playerLink(clipId, moment), window.location.origin).href;
         if (window.matchMedia('(pointer: coarse)').matches && navigator.share) {
             await navigator.share({ title, url }).catch(() => undefined);

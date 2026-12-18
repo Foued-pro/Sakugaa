@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition } from "react";
+import { startTransition, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { track } from "@/lib/track";
 
-export default function ErrorPage({ reset }: { error: Error; reset: () => void }) {
+export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
     const router = useRouter();
+    useEffect(() => { track('error', error.digest); }, [error]);
     const retry = () => startTransition(() => { router.refresh(); reset(); });
 
     return (

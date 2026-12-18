@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { track } from "@/lib/track";
 import { createPortal } from "react-dom";
 import { Clock, Download, X } from "lucide-react";
 
@@ -77,6 +78,7 @@ export function DownloadButton({ fileUrl, clipId, fileSize, ext }: DownloadButto
             return;
         }
 
+        track('download');
         const href = `/api/download?${new URLSearchParams({ url: fileUrl, id: String(clipId) })}`;
 
         if (fileSize > STREAM_THRESHOLD_BYTES) {

@@ -9,12 +9,11 @@ import { errorNote } from './lib/error-note';
 import { frameKey, frameResponse, frameStoreKey, frameTime, type FrameStore } from './lib/frame-key';
 import { damagedState, ROUTER_STATE } from './lib/router-state';
 import { accountResponse } from './server/accounts';
-import { checkAlerts, isInternal, logRequest, recordHit, type AnalyticsEnv } from './server/analytics';
+import { checkAlerts, isInternal, logRequest, recordHit, saveSnapshot, type AnalyticsEnv } from './server/analytics';
 import { isReady } from './server/env';
 import { currentUser } from './server/session';
 
 interface Env extends AnalyticsEnv {
-    VERSION?: { id: string };
     WORKER_SELF_REFERENCE?: { fetch(request: Request): Promise<Response> };
     FRAMES?: FrameStore;
 }
@@ -162,6 +161,7 @@ const worker = {
     /** Toutes les 15 minutes (voir « triggers » dans wrangler.jsonc). */
     async scheduled(_controller: unknown, env: Env, ctx: Context) {
         ctx.waitUntil(checkAlerts(env).catch(error => console.error('Alertes', error instanceof Error ? error.message : error)));
+        ctx.waitUntil(saveSnapshot(env).catch(error => console.error('Résumé', error instanceof Error ? error.message : error)));
     },
 };
 

@@ -1,0 +1,165 @@
+/**
+ * Déroulé des visites : pages ouvertes, temps passé, recherches, actions. Sert à savoir si le site plaît.
+ * Rien ne relie une visite à un compte : ni pseudo, ni adresse IP, seulement l'empreinte du jour
+ * (voir analytics.ts), qui change à minuit. Effacé après 30 jours.
+ */
+import type { Database } from './env';
+
+export const KEEP_DAYS = 30;
+/** Sans signal pendant ce temps, la page suivante commence une autre visite. */
+const PAUSE = 30 * 60;
+const MAX_STEPS = 50_000;
+const RECENT = 40;
+
+export interface Step {
+    /** « view », « time » (temps passé, en secondes) ou une action : compare, empty, favorite… */
+    kind: string;
+    path: string;
+    /** Recherche tapée, ou précision d'une action. */
+    detail: string;
+    title: string;
+    seconds: number;
+}
+export interface StepRow extends Step { visitor: string; at: number; country: string; device: string; source: string }
+
+/** Créées au premier besoin, comme la table des alertes : rien à lancer à la mise en ligne. */
+let ready: Promise<unknown> | null = null;
+export function prepareTables(db: Database): Promise<unknown> {
+    ready ??= db.batch([
+        db.prepare(`CREATE TABLE IF NOT EXISTS steps (id INTEGER PRIMARY KEY, visitor TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL,
+            path TEXT NOT NULL, detail TEXT NOT NULL, title TEXT NOT NULL, seconds INTEGER NOT NULL, country TEXT NOT NULL, device TEXT NOT NULL, source TEXT NOT NULL)`),
+        db.prepare('CREATE INDEX IF NOT EXISTS steps_at ON steps(at)'),
+        db.prepare('CREATE TABLE IF NOT EXISTS snapshots (at INTEGER PRIMARY KEY, quarter TEXT NOT NULL, day TEXT)'),
+    ]).catch(error => { ready = null; throw error; });
+    return ready;
+}
+
+export async function recordStep(db: Database, row: Omit<StepRow, 'at'>): Promise<void> {
+    await prepareTables(db);
+    await db.prepare('INSERT INTO steps (visitor, at, kind, path, detail, title, seconds, country, device, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(row.visitor, Math.floor(Date.now() / 1000), row.kind, row.path, row.detail, row.title, row.seconds, row.country, row.device, row.source).run();
+}
+
+export interface Visit {
+    start: number;
+    country: string;
+    device: string;
+    source: string;
+    /** Temps passé avec le site à l'écran ; null si le navigateur ne l'a pas envoyé. */
+    seconds: number | null;
+    pages: number;
+    /** A vu une erreur ou une recherche vide, et n'a rien ouvert ensuite. */
+    leftAfter: 'error' | 'empty' | null;
+    verdict: 'interested' | 'short' | 'left';
+    steps: Step[];
+}
+
+export interface VisitStats {
+    total: number;
+    interested: number;
+    left: number;
+    medianSeconds: number | null;
+    averagePages: number;
+    /** Arrivées sur l'accueil, et celles qui n'ont rien ouvert d'autre. */
+    home: { arrivals: number; onlyHome: number };
+    errors: { visits: number; left: number };
+    empty: { visits: number; left: number };
+    /** Visites avec au moins une action, puis le détail. */
+    acted: number;
+    actions: { kind: string; visits: number }[];
+    /** Temps médian par genre de page, et nombre de visites qui s'y terminent. */
+    places: { place: string; views: number; medianSeconds: number | null; exits: number }[];
+    recent: Visit[];
+}
+
+const ACTIONS = ['compare', 'favorite', 'share', 'download'];
+
+export function placeOf(step: Pick<Step, 'path' | 'detail'>): string {
+    const { path } = step;
+    if (path === '/') return 'Accueil';
+    if (path === '/animations') return step.detail ? 'Recherche' : 'Tous les clips';
+    if (path.startsWith('/clips/')) return 'Un clip';
+    if (path.startsWith('/anime/')) return 'Page d\'un anime';
+    if (path.startsWith('/artists/')) return 'Page d\'un animateur';
+    return ({ '/anime': 'Liste des anime', '/artists': 'Liste des animateurs', '/trending': 'Trending', '/favorites': 'Favoris', '/account': 'Compte', '/about': 'À propos', '/updates': 'Updates' } as Record<string, string>)[path] ?? 'Autres pages';
+}
+
+function median(values: number[]): number | null {
+    if (!values.length) return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    return Math.round(sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2);
+}
+
+/** Découpe les étapes en visites. Les lignes arrivent rangées par visiteur puis par date. */
+export function buildVisits(rows: StepRow[]): Visit[] {
+    const groups: StepRow[][] = [];
+    for (const row of rows) {
+        const group = groups.at(-1);
+        const previous = group?.at(-1);
+        // Le temps passé arrive à la fin de la page : il appartient toujours à la visite en cours.
+        const gap = previous ? row.at - previous.at - (row.kind === 'time' ? row.seconds : 0) : 0;
+        if (group && previous?.visitor === row.visitor && gap <= PAUSE) group.push(row);
+        else groups.push([row]);
+    }
+    const visits: Visit[] = [];
+    for (const group of groups) {
+        const views = group.filter(row => row.kind === 'view');
+        const first = views[0];
+        if (!first) continue;
+        const times = group.filter(row => row.kind === 'time');
+        const seconds = times.length ? times.reduce((sum, row) => sum + row.seconds, 0) : null;
+        const acted = group.some(row => ACTIONS.includes(row.kind));
+        const lastView = group.findLastIndex(row => row.kind === 'view');
+        const ending = group.slice(lastView);
+        const leftAfter = ending.some(row => row.kind === 'error') ? 'error' : ending.some(row => row.kind === 'empty') ? 'empty' : null;
+        const verdict = acted || views.length >= 4 || (seconds ?? 0) >= 60 ? 'interested' : views.length === 1 && seconds !== null && seconds < 15 ? 'left' : 'short';
+        // Plusieurs mesures de la même page (onglet quitté puis repris) n'en font qu'une.
+        const steps: Step[] = [];
+        for (const { kind, path, detail, title, seconds: spent } of group) {
+            const same = kind === 'time' && steps.findLast(step => step.kind === 'view' && step.path === path);
+            if (same) same.seconds += spent;
+            else if (kind !== 'time') steps.push({ kind, path, detail, title, seconds: 0 });
+        }
+        visits.push({ start: group[0]!.at, country: first.country, device: first.device, source: first.source, seconds, pages: views.length, leftAfter, verdict, steps });
+    }
+    return visits.sort((a, b) => b.start - a.start);
+}
+
+export function summarize(visits: Visit[]): VisitStats {
+    const having = (kind: string) => visits.filter(visit => visit.steps.some(step => step.kind === kind));
+    const home = visits.filter(visit => visit.steps.find(step => step.kind === 'view')?.path === '/');
+    const places = new Map<string, { views: number; times: number[]; exits: number }>();
+    for (const visit of visits) {
+        const views = visit.steps.filter(step => step.kind === 'view');
+        for (const [index, step] of views.entries()) {
+            const name = placeOf(step);
+            const place = places.get(name) ?? { views: 0, times: [], exits: 0 };
+            place.views += 1;
+            if (step.seconds) place.times.push(step.seconds);
+            if (index === views.length - 1) place.exits += 1;
+            places.set(name, place);
+        }
+    }
+    return {
+        total: visits.length,
+        interested: visits.filter(visit => visit.verdict === 'interested').length,
+        left: visits.filter(visit => visit.verdict === 'left').length,
+        medianSeconds: median(visits.flatMap(visit => visit.seconds ?? [])),
+        averagePages: visits.length ? Math.round(visits.reduce((sum, visit) => sum + visit.pages, 0) / visits.length * 10) / 10 : 0,
+        home: { arrivals: home.length, onlyHome: home.filter(visit => visit.pages === 1).length },
+        errors: { visits: having('error').length, left: visits.filter(visit => visit.leftAfter === 'error').length },
+        empty: { visits: having('empty').length, left: visits.filter(visit => visit.leftAfter === 'empty').length },
+        acted: visits.filter(visit => visit.steps.some(step => ACTIONS.includes(step.kind))).length,
+        actions: ACTIONS.map(kind => ({ kind, visits: having(kind).length })),
+        places: [...places].map(([place, { views, times, exits }]) => ({ place, views, medianSeconds: median(times), exits })).sort((a, b) => b.views - a.views),
+        recent: visits.slice(0, RECENT).map(visit => ({ ...visit, steps: visit.steps.slice(0, 40) })),
+    };
+}
+
+export async function collectVisits(db: Database, since: number): Promise<VisitStats> {
+    await prepareTables(db);
+    const { results } = await db.prepare('SELECT visitor, at, kind, path, detail, title, seconds, country, device, source FROM steps WHERE at >= ? ORDER BY visitor, at, id LIMIT ?')
+        .bind(since, MAX_STEPS).all<StepRow>();
+    return summarize(buildVisits(results));
+}
