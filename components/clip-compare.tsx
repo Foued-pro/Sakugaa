@@ -32,6 +32,8 @@ interface SideProps {
     title: string;
     versions: ClipVersion[];
     selected: ClipVersion;
+    /** À lire comme une vidéo, sinon c'est une image. */
+    playable: boolean;
     onSelect: (version: ClipVersion) => void;
     playerRef: RefObject<ClipPlayerHandle | null>;
     /** Recherche en cours : le lecteur arrive avec sa vidéo déjà téléchargée et calée. */
@@ -67,17 +69,17 @@ function ready(video: HTMLVideoElement): Promise<void> {
     });
 }
 
-function Side({ title, versions, selected, onSelect, playerRef, searching, src, startTime, stacked, bare, clip, note }: SideProps) {
+function Side({ title, versions, selected, playable, onSelect, playerRef, searching, src, startTime, stacked, bare, clip, note }: SideProps) {
     return (
         <section className={`min-w-0 ${stacked ? '[grid-area:1/1]' : ''}`} style={clip ? { clipPath: clip, zIndex: 1 } : undefined}>
             <h3 className={stacked ? 'sr-only' : 'flex items-baseline gap-2 mb-3 font-bold text-foreground'}>
                 <span className="shrink-0">{title}</span>
                 <span className="min-w-0 text-sm font-normal text-muted-foreground truncate">{caption(selected) !== title && caption(selected)}</span>
             </h3>
-            <div className={`relative rounded-2xl overflow-hidden border border-border ${selected.isVideo || stacked ? 'bg-black' : ''}`}>
-                {selected.isVideo && searching ? (
+            <div className={`relative rounded-2xl overflow-hidden border border-border ${playable || stacked ? 'bg-black' : ''}`}>
+                {playable && searching ? (
                     <MatchPreview poster={selected.frame || selected.poster} bare={bare} />
-                ) : selected.isVideo ? (
+                ) : playable ? (
                     <ClipPlayer
                         key={src}
                         ref={playerRef}
@@ -147,7 +149,6 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     const loopRequest = useRef(0);
     /** Change à chaque lecture ou pause demandée, pour oublier un départ encore en attente. */
     const attempt = useRef(0);
-    const linked = leftClip.isVideo && rightClip.isVideo;
 
     /** Calage trouvé tout seul pour ces deux vidéos ; pieces null quand rien n'est sûr. */
     const [match, setMatch] = useState<({ pair: string } & Match) | null>(null);
@@ -155,14 +156,18 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     const [blocked, setBlocked] = useState('');
     const phone = usePhone();
     const rootRef = useRef<HTMLDivElement>(null);
-    const pair = `${leftClip.videoSrc} ${rightClip.videoSrc}`;
+    const pair = `${leftClip.movingSrc} ${rightClip.movingSrc}`;
+    /** Paire avec un GIF que ce navigateur ne sait pas lire comme une vidéo : il reste une image. */
+    const [unreadable, setUnreadable] = useState('');
+    const linked = Boolean(leftClip.movingSrc && rightClip.movingSrc) && unreadable !== pair;
+    const isPlayable = (clip: ClipVersion) => clip.isVideo || linked;
     const found = match?.pair === pair ? match : null;
     const searching = linked && !found;
     const pieces = found?.pieces ?? null;
     // Premier moment où les deux vidéos montrent la même chose.
     const startA = pieces ? Math.max(0, pieces[0]!.from, -pieces[0]!.offset) : 0;
     const startB = pieces ? startA + pieces[0]!.offset : 0;
-    const [leftSrc, rightSrc] = found?.sources ?? [leftClip.videoSrc, rightClip.videoSrc];
+    const [leftSrc, rightSrc] = found?.sources ?? [leftClip.movingSrc, rightClip.movingSrc];
 
     const [gray, setGray] = useState(() => readGray());
     const changeGray = (value: boolean) => {
@@ -317,15 +322,19 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         const { signal } = controller;
         // Vidéo trop lourde ou indisponible : on lit l'original. L'adresse diffère de celle
         // du lecteur de la page, sinon le navigateur fait attendre le deuxième chargement.
-        const originals: Match = { pieces: null, sources: [`${leftClip.videoSrc}?compare`, `${rightClip.videoSrc}?compare`] };
-        matchClips(leftClip.videoSrc, rightClip.videoSrc, signal, progress => {
+        const originals: Match = { pieces: null, sources: [`${leftClip.movingSrc}?compare`, `${rightClip.movingSrc}?compare`] };
+        matchClips(leftClip.movingSrc, rightClip.movingSrc, signal, progress => {
             setBlocked(progress.blocked ? pair : '');
             showProgress(rootRef.current, progress);
         })
-            .catch(() => originals)
-            .then(result => { if (!signal.aborted) setMatch({ pair, ...result }); });
+            .catch(() => (leftClip.isVideo && rightClip.isVideo ? originals : null))
+            .then(result => {
+                if (signal.aborted) return;
+                if (result) setMatch({ pair, ...result });
+                else setUnreadable(pair);
+            });
         return () => controller.abort();
-    }, [linked, leftClip.videoSrc, rightClip.videoSrc, pair]);
+    }, [linked, leftClip, rightClip, pair]);
 
     const restart = () => {
         const [a, b] = [leftRef.current, rightRef.current];
@@ -394,7 +403,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     // Sans calage sûr, chacune garde ses commandes pour le faire à la main.
     const bare = linked && (stacked || (phone && (searching || pieces !== null)));
     // Une image fixe passe au-dessus : les commandes de la vidéo, dessous, restent entières.
-    const leftOnTop = !leftClip.isVideo && rightClip.isVideo;
+    const leftOnTop = !isPlayable(leftClip) && isPlayable(rightClip);
     const views = [
         { label: 'Side by side', icon: Columns2, value: false },
         { label: 'One screen', icon: Layers2, value: true },
@@ -419,8 +428,8 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
             )}
             </div>
             <div ref={stageRef} className={stacked ? `grid grid-cols-1 w-full max-w-[min(100%,124vh)] mx-auto mt-auto ${searching ? 'mb-auto' : ''}` : `grid grid-cols-1 lg:grid-cols-2 ${bare ? 'gap-3' : 'gap-6'} my-auto`}>
-                <Side title={left.title} versions={left.versions} selected={leftClip} onSelect={choose(setLeftClip)} playerRef={leftRef} searching={searching} src={leftSrc} startTime={MIDDLE_OF_FIRST_FRAME + startA} stacked={stacked} bare={bare} clip={stacked && leftOnTop ? LEFT_OF_CUT : undefined} />
-                <Side title={right.title} versions={right.versions} selected={rightClip} onSelect={choose(setRightClip)} playerRef={rightRef} searching={searching} src={rightSrc} startTime={MIDDLE_OF_FIRST_FRAME + startB} stacked={stacked} bare={bare} clip={stacked && !leftOnTop ? RIGHT_OF_CUT : undefined} note={pieces && pieces.length > 1 && <NoMatchNote left={leftRef} placeAt={placeAt} silent={stacked} gray={gray} />} />
+                <Side title={left.title} versions={left.versions} selected={leftClip} playable={isPlayable(leftClip)} onSelect={choose(setLeftClip)} playerRef={leftRef} searching={searching} src={leftSrc} startTime={MIDDLE_OF_FIRST_FRAME + startA} stacked={stacked} bare={bare} clip={stacked && leftOnTop ? LEFT_OF_CUT : undefined} />
+                <Side title={right.title} versions={right.versions} selected={rightClip} playable={isPlayable(rightClip)} onSelect={choose(setRightClip)} playerRef={rightRef} searching={searching} src={rightSrc} startTime={MIDDLE_OF_FIRST_FRAME + startB} stacked={stacked} bare={bare} clip={stacked && !leftOnTop ? RIGHT_OF_CUT : undefined} note={pieces && pieces.length > 1 && <NoMatchNote left={leftRef} placeAt={placeAt} silent={stacked} gray={gray} />} />
                 {stacked && !searching && (
                     <div className="relative z-[2] self-start [grid-area:1/1] aspect-video">
                         <Reveal box={stageRef} input={cutRef} left={left.title} right={right.title} />
@@ -446,6 +455,12 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                         Switch
                     </button>
                 </div>
+            )}
+
+            {!linked && (
+                <p className="mt-6 text-sm text-center text-muted-foreground">
+                    {leftClip.movingSrc && rightClip.movingSrc ? 'Your browser can\'t line up this GIF with the video.' : 'This one is a still image, so there is nothing to play in sync.'}
+                </p>
             )}
 
             {linked && (

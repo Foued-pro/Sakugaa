@@ -39,7 +39,7 @@ function find(data: Bytes, parent: Box, ...path: string[]): Box | undefined {
     return box;
 }
 
-function concat(parts: Bytes[]): Bytes {
+export function concat(parts: Bytes[]): Bytes {
     const out = new Uint8Array(parts.reduce((sum, part) => sum + part.byteLength, 0));
     let offset = 0;
     for (const part of parts) {
@@ -49,7 +49,7 @@ function concat(parts: Bytes[]): Bytes {
     return out;
 }
 
-function box(type: string, ...parts: Bytes[]): Bytes {
+export function box(type: string, ...parts: Bytes[]): Bytes {
     const body = concat(parts);
     const out = new Uint8Array(body.byteLength + 8);
     viewOf(out).setUint32(0, out.byteLength);
@@ -58,7 +58,7 @@ function box(type: string, ...parts: Bytes[]): Bytes {
     return out;
 }
 
-function words(...values: number[]): Bytes {
+export function words(...values: number[]): Bytes {
     const out = new Uint8Array(values.length * 4);
     const view = viewOf(out);
     values.forEach((value, i) => view.setInt32(i * 4, value | 0));

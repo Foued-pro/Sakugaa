@@ -47,6 +47,21 @@ export function CompareButton() {
     );
 }
 
+/** La vidéo de la page ne prend plus la connexion pendant la comparaison ; renvoie de quoi la remettre. */
+function stopLoading(video: HTMLVideoElement): (() => void) | null {
+    const { src, currentTime, networkState } = video;
+    if (networkState !== HTMLMediaElement.NETWORK_LOADING || !src) return null;
+    video.removeAttribute('src');
+    video.load();
+    return () => {
+        video.addEventListener('loadedmetadata', () => {
+            video.pause();
+            video.currentTime = currentTime;
+        }, { once: true });
+        video.src = src;
+    };
+}
+
 /**
  * Les versions d'un même plan : l'animation terminée et les dessins qui ont servi
  * à la faire, avec une vue côte à côte pour les étudier ensemble.
@@ -54,10 +69,15 @@ export function CompareButton() {
 export function ClipVersions({ versions, currentId }: { versions: ClipVersion[]; currentId: number }) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const [comparing, setComparing] = useState(false);
+    const resume = useRef<(() => void)[]>([]);
 
     useEffect(() => {
         const open = (from: 'clip' | 'link') => {
-            document.querySelectorAll('video').forEach(video => video.pause());
+            document.querySelectorAll('video').forEach(video => {
+                video.pause();
+                const release = stopLoading(video);
+                if (release) resume.current.push(release);
+            });
             setComparing(true);
             dialogRef.current?.showModal();
             track('compare', from);
@@ -102,7 +122,10 @@ export function ClipVersions({ versions, currentId }: { versions: ClipVersion[];
             <dialog
                 ref={dialogRef}
                 aria-label="Compare versions"
-                onClose={() => setComparing(false)}
+                onClose={() => {
+                    setComparing(false);
+                    resume.current.splice(0).forEach(run => run());
+                }}
                 className="fixed inset-0 m-0 w-full h-full max-w-none max-h-none overflow-y-auto bg-black/75 backdrop-blur-md text-foreground p-4 sm:p-6 lg:p-8"
             >
                 {comparing && (

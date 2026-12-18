@@ -217,10 +217,12 @@ async function getVersions(post: SakugabooruPost): Promise<ClipVersion[]> {
     const versions = new Map<number, ClipVersion>();
     for (const family of families) {
         for (const member of family?.posts ?? []) {
+            const card = toCard(member, family!.types);
             versions.set(member.id, {
-                ...toCard(member, family!.types),
+                ...card,
                 stage: drawingStage(member.tags.split(' ')),
                 imageSrc: imageUrl(member.sample_url ?? member.file_url),
+                movingSrc: card.videoSrc || (member.file_ext === 'gif' ? videoUrl(member.file_url) : ''),
             });
         }
     }

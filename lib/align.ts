@@ -7,6 +7,7 @@
 import { decodeFrames } from '@/lib/decode-frames';
 import { alignShots, type Shot, type Table } from '@/lib/align-shots';
 import { bestFraming, fitRect, frameImage, H, likelyFramings, ratioOf, stretch, W, type Framing, type Gray } from '@/lib/framing';
+import { gifToVideo } from '@/lib/gif-video';
 import { exactEdges, type Alike, type Frames, type Passage } from '@/lib/exact-edges';
 import { joinPieces, type Piece } from '@/lib/pieces';
 
@@ -225,7 +226,8 @@ async function readSamples(src: string, signal: AbortSignal, report: Report): Pr
         report({ loaded: 1, read: known.images.length, total: known.images.length });
         return known;
     }
-    const file = await download(src, signal, report);
+    const original = await download(src, signal, report);
+    const file = src.endsWith('.gif') ? await gifToVideo(original, signal) : original;
     const url = URL.createObjectURL(new Blob([file], { type: 'video/mp4' }));
     let video: HTMLVideoElement | undefined;
     try {

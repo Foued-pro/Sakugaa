@@ -58,6 +58,8 @@ export interface ClipVersion extends ClipCardData {
     /** Étape de fabrication, ou null pour l'animation terminée. */
     stage: string | null;
     imageSrc: string;
+    /** Vidéo ou GIF animé, à lire dans la comparaison ; vide pour une image fixe. */
+    movingSrc: string;
 }
 
 export interface ArtistTag {
