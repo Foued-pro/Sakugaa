@@ -14,13 +14,14 @@ export const UPDATES: { date: string; items: Update[] }[] = [
         date: '2026-12-18',
         items: [
             {
+                title: 'Comparing is about 5 times faster',
+                text: 'Once both videos are loaded, lining up the drawings with the final cut now takes a second or two on most clips, where it could take more than ten before. Clips you can compare also have a Compare label on their card, so you can spot them before opening.',
+                link: { href: '/clips/324086?compare=1', label: 'Try a comparison' },
+            },
+            {
                 title: 'A smarter search',
                 text: 'Type the name you know, in English, Japanese or short, like AoT or DanMachi. One important word is often enough, and typos are fine. Character names work too: Sasuke brings up Naruto. You get all the clips of the anime though, not only the ones with that character, because clips are not labeled by character.',
                 link: { href: '/animations?search=seishun_buta_yarou_wa_bunny_girl_senpai_no_yume_wo_minai_series', label: 'See Bunny Girl Senpai' },
-            },
-            {
-                title: 'Spot the clips you can compare',
-                text: 'Clips with a drawing version now have a Compare label on their card, so you can see them before opening.',
             },
             {
                 title: 'Pick a season or a movie',
