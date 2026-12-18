@@ -4,33 +4,24 @@ import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Search, X } from "lucide-react";
+import { SuggestionList } from "@/components/tag-search";
+import { loadTagIndex, suggest, toTag, type Suggestion } from "@/lib/tag-index";
 
 interface QuickTag {
     label: string;
     tag: string;
 }
 
-let tagsPromise: Promise<string[]> | null = null;
-function loadTags() {
-    tagsPromise ??= fetch("/tags.json")
-        .then((res) => (res.ok ? (res.json() as Promise<string[]>) : Promise.reject(new Error(String(res.status)))))
-        .catch(() => {
-            tagsPromise = null;
-            return [];
-        });
-    return tagsPromise;
-}
-
 export function HomeSearch({ size = "normal", centered = false, quickTags }: { size?: "normal" | "large"; centered?: boolean; quickTags: QuickTag[] }) {
     const router = useRouter();
     const [pending, startTransition] = useTransition();
     const [value, setValue] = useState("");
-    const [suggestions, setSuggestions] = useState<string[]>([]);
+    const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
     const [selected, setSelected] = useState(-1);
     const latest = useRef("");
 
     const submitTag = (raw: string) => {
-        const clean = raw.trim().toLowerCase().replace(/\s+/g, "_");
+        const clean = toTag(raw);
         latest.current = "";
         setValue("");
         setSuggestions([]);
@@ -42,23 +33,15 @@ export function HomeSearch({ size = "normal", centered = false, quickTags }: { s
     const onChange = async (next: string) => {
         setValue(next);
         setSelected(-1);
-        const query = next.trim().toLowerCase().replace(/\s+/g, "_");
+        const query = toTag(next);
         latest.current = query;
         if (query.length < 2) {
             setSuggestions([]);
             return;
         }
-        const all = await loadTags();
+        const index = await loadTagIndex();
         if (latest.current !== query) return;
-
-        const starts: string[] = [];
-        const contains: string[] = [];
-        for (const tag of all) {
-            if (tag.startsWith(query)) starts.push(tag);
-            else if (contains.length < 7 && tag.includes(query)) contains.push(tag);
-            if (starts.length === 7) break;
-        }
-        setSuggestions([...starts, ...contains].slice(0, 7));
+        setSuggestions(suggest(index, next, () => true, 7));
     };
 
     const onKeyDown = (e: React.KeyboardEvent) => {
@@ -80,7 +63,7 @@ export function HomeSearch({ size = "normal", centered = false, quickTags }: { s
                 className="relative"
                 onSubmit={(e) => {
                     e.preventDefault();
-                    submitTag(suggestions[selected] ?? value);
+                    submitTag(suggestions[selected]?.name ?? value);
                 }}
             >
                 <Search
@@ -93,7 +76,7 @@ export function HomeSearch({ size = "normal", centered = false, quickTags }: { s
                     aria-label="Search anime, animator, or technique"
                     aria-expanded={suggestions.length > 0}
                     aria-controls="home-tag-suggestions"
-                    aria-activedescendant={selected >= 0 ? `home-tag-${selected}` : undefined}
+                    aria-activedescendant={selected >= 0 ? `home-tag-suggestions-${selected}` : undefined}
                     aria-autocomplete="list"
                     autoComplete="off"
                     autoCapitalize="none"
@@ -103,7 +86,7 @@ export function HomeSearch({ size = "normal", centered = false, quickTags }: { s
                         large ? "pl-13 pr-24 py-4 text-base" : "pl-11 pr-20 py-3.5 text-sm sm:text-base"
                     }`}
                     value={value}
-                    onFocus={loadTags}
+                    onFocus={() => void loadTagIndex()}
                     onChange={(e) => onChange(e.target.value)}
                     onKeyDown={onKeyDown}
                     onBlur={() => setSuggestions([])}
@@ -137,32 +120,7 @@ export function HomeSearch({ size = "normal", centered = false, quickTags }: { s
                     )}
                 </button>
 
-                {suggestions.length > 0 && (
-                    <ul
-                        id="home-tag-suggestions"
-                        role="listbox"
-                        className="rise absolute top-[calc(100%+8px)] left-0 right-0 bg-card/95 backdrop-blur-md border border-border rounded-2xl overflow-hidden z-50 p-1.5 shadow-2xl text-left"
-                    >
-                        {suggestions.map((tag, i) => (
-                            <li
-                                key={tag}
-                                id={`home-tag-${i}`}
-                                role="option"
-                                aria-selected={i === selected}
-                                onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    submitTag(tag);
-                                }}
-                                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm text-foreground cursor-pointer hover:bg-surface-muted ${
-                                    i === selected ? "bg-surface-muted font-medium" : ""
-                                }`}
-                            >
-                                <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
-                                {tag.replace(/_/g, " ")}
-                            </li>
-                        ))}
-                    </ul>
-                )}
+                {suggestions.length > 0 && <SuggestionList id="home-tag-suggestions" suggestions={suggestions} selected={selected} onPick={submitTag} />}
             </form>
 
             <div className={`mt-5 flex flex-wrap items-center gap-2.5 ${centered ? "justify-center" : ""}`}>

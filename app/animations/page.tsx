@@ -24,6 +24,13 @@ async function parse(searchParams: PageProps['searchParams']) {
     return { tags, page: pageNumber };
 }
 
+/** « fighting -cgi » → « Fighting, without Cgi » */
+function describeTags(tags: string[]): string {
+    const kept = tags.filter(t => !t.startsWith('-')).map(prettyTag).join(', ');
+    const dropped = tags.filter(t => t.startsWith('-')).map(t => prettyTag(t.slice(1))).join(', ');
+    return [kept, dropped && `without ${dropped}`].filter(Boolean).join(', ');
+}
+
 function listHref(tags: string[], page = 1) {
     const params = new URLSearchParams();
     if (tags.length) params.set('search', tags.join(' '));
@@ -34,7 +41,7 @@ function listHref(tags: string[], page = 1) {
 
 export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
     const { tags, page } = await parse(searchParams);
-    const subject = tags.map(prettyTag).join(', ');
+    const subject = describeTags(tags);
     const suffix = page > 1 ? `, page ${page}` : '';
     const canonicalTags = [...tags].sort();
     // Un seul animateur ou un seul anime : sa page est la version que Google doit retenir.
@@ -81,7 +88,7 @@ async function Results({ tags, page }: { tags: string[]; page: number }) {
 
 export default async function AnimationsPage({ searchParams }: PageProps) {
     const { tags, page } = await parse(searchParams);
-    const subject = tags.map(prettyTag).join(', ');
+    const subject = describeTags(tags);
 
     return (
         <main className="min-h-screen bg-background text-foreground">

@@ -16,18 +16,20 @@ export interface ListState {
 type Params = Record<string, string | string[] | undefined>;
 
 const MAX_PAGE = 5000;
+/** Étiquette de Sakugabooru pour les dessins : genga, layouts, storyboards… */
+const DRAWINGS = 'production_materials';
 // Sakugabooru accepte 6 étiquettes par recherche : la page, le tri, et quatre cherchées.
 const MAX_TAGS = 4;
-// Ni exclusion, ni joker : seulement des étiquettes. Les deux-points sont permis (« re:_zero… »),
-// sauf pour les opérateurs de recherche (« rating:e », « order:… »).
-const PLAIN_TAG = /^[^\s~*\-][^\s*]{0,99}$/;
+// Des étiquettes, éventuellement exclues (« -cgi »), sans joker. Les deux-points sont permis
+// (« re:_zero… »), sauf pour les opérateurs de recherche (« rating:e », « order:… »).
+const PLAIN_TAG = /^-?[^\s~*\-][^\s*]{0,99}$/;
 const OPERATOR = /^(order|rating|date|score|user|id|md5|source|width|height|parent|pool|vote|fav|mpixels|filesize|ext|filetype|status|approver|holds|sub|limit|deleted|duration|tagcount|gentags|arttags|copytags):/;
 
 const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? '';
 
 export function parseListState(params: Params): ListState {
     const page = Math.min(MAX_PAGE, Math.max(1, parseInt(one(params.page), 10) || 1));
-    const tags = [...new Set(one(params.tags).toLowerCase().split(/[\s,]+/).filter(tag => PLAIN_TAG.test(tag) && !OPERATOR.test(tag)))].slice(0, MAX_TAGS);
+    const tags = [...new Set(one(params.tags).toLowerCase().split(/[\s,]+/).filter(tag => PLAIN_TAG.test(tag) && !OPERATOR.test(tag.replace(/^-/, ''))))].slice(0, MAX_TAGS);
     return { page, sort: one(params.sort) === 'new' ? 'new' : 'best', tags };
 }
 
@@ -63,6 +65,7 @@ export async function TagClips({ tag, title, subtitle, basePath, state, withAnim
     withAnime?: boolean;
 }) {
     const narrowed = [tag, ...state.tags];
+    const drawings = state.tags.includes(DRAWINGS);
     const filtered = narrowed.length > 1;
 
     const [clips, total] = await Promise.all([
@@ -99,6 +102,10 @@ export async function TagClips({ tag, title, subtitle, basePath, state, withAnim
                                 <PendingLabel>{sort === 'best' ? 'Best' : 'Newest'}</PendingLabel>
                             </Link>
                         ))}
+                        <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+                        <Link href={go({ tags: drawings ? state.tags.filter(t => t !== DRAWINGS) : [...state.tags.filter(t => t !== `-${DRAWINGS}`), DRAWINGS] })} prefetch={false} scroll={false} aria-pressed={drawings} className={drawings ? CHIP_ON : CHIP_OFF}>
+                            <PendingLabel>Drawings only</PendingLabel>
+                        </Link>
                         {total !== null && (
                             <span className="ml-2 text-sm text-muted-foreground">{total.toLocaleString('en-US')} {total === 1 ? 'clip' : 'clips'}</span>
                         )}

@@ -6,7 +6,7 @@ interface SourceAlias { name: string; alias_id: number; pending: boolean }
 const TAGS = 'public/tags.json';
 const ARTISTS = 'public/artists.json';
 const ANIME = 'public/anime.json';
-const ALIASES = 'public/tag-aliases.json';
+const INDEX = 'public/search-index.json';
 const ALIAS_PAGES = 60;
 const ARTIST_TYPE = 1;
 const ANIME_TYPE = 3;
@@ -23,11 +23,12 @@ async function main() {
     const anime = data.filter(t => t.type === ANIME_TYPE && t.count > 0);
     fs.writeFileSync(ANIME, JSON.stringify(anime.map(t => [t.name, t.count])));
     console.log(`✓ ${data.length} tags, ${artists.length} artists and ${anime.length} anime written`);
-    await writeAliases(data).catch(error => console.warn(`⚠ Aliases not refreshed (${error.message})`));
+    const aliases = await fetchAliases(data).catch(error => { console.warn(`⚠ Aliases not refreshed (${error.message})`); return {}; });
+    writeIndex(data, aliases);
 }
 
-/** Synonymes validés par Sakugabooru (« car » → « vehicle »), pour les suggestions de recherche. */
-async function writeAliases(tags: SourceTag[]) {
+/** Synonymes validés par Sakugabooru (« car » → « vehicle »). */
+async function fetchAliases(tags: SourceTag[]): Promise<Record<string, string>> {
     const byId = new Map(tags.map(t => [t.id, t]));
     const aliases: Record<string, string> = {};
     for (let page = 1; page <= ALIAS_PAGES; page++) {
@@ -40,13 +41,25 @@ async function writeAliases(tags: SourceTag[]) {
             if (!pending && target && target.count > 0 && target.name !== name) aliases[name] = target.name;
         }
     }
-    fs.writeFileSync(ALIASES, JSON.stringify(aliases));
-    console.log(`✓ ${Object.keys(aliases).length} aliases written`);
+    return aliases;
+}
+
+/**
+ * Index de la recherche tolérante : chaque étiquette avec son genre (animateur, anime ou
+ * étiquette) et son nombre de clips, plus les synonymes. Voir lib/fuzzy-search.ts.
+ */
+function writeIndex(tags: SourceTag[], aliases: Record<string, string>) {
+    const kind = (type: number) => (type === ARTIST_TYPE ? 'a' : type === ANIME_TYPE ? 's' : 't');
+    const entries = tags
+        .filter(t => t.count > 0 && t.name !== 'artist_unknown')
+        .map(t => [t.name, kind(t.type), t.count]);
+    fs.writeFileSync(INDEX, JSON.stringify({ tags: entries, aliases }));
+    console.log(`✓ search index: ${entries.length} tags, ${Object.keys(aliases).length} aliases`);
 }
 
 // Si Sakugabooru est en panne, on garde les listes déjà présentes au lieu de
 // faire échouer tout le déploiement.
 main().catch((error) => {
     console.warn(`⚠ Tags not refreshed (${error.message}), keeping existing files`);
-    if (!fs.existsSync(TAGS) || !fs.existsSync(ARTISTS) || !fs.existsSync(ANIME)) process.exit(1);
+    if (!fs.existsSync(TAGS) || !fs.existsSync(ARTISTS) || !fs.existsSync(ANIME) || !fs.existsSync(INDEX)) process.exit(1);
 });
