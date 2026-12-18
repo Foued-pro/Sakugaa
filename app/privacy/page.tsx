@@ -29,7 +29,7 @@ export default function PrivacyPage() {
                     Its cookies last up to two years and are removed if you withdraw your consent. Your choice is stored
                     in your browser and we ask again after six months.
                 </p>
-                <CookieSettingsButton />
+                <CookieSettingsButton className="btn-smooth h-10 px-5 rounded-full border border-border bg-surface-muted text-sm font-medium text-foreground hover:bg-white/10" />
                 <p>
                     Separately, and without any cookie, the site counts its own visits: the page viewed, the search typed,
                     the country, the website you came from, and whether the request comes from a robot. To count

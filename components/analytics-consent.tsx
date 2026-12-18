@@ -119,9 +119,9 @@ gtag('config', '${GA_ID}');`}
     );
 }
 
-export function CookieSettingsButton() {
+export function CookieSettingsButton({ className = 'text-xs text-muted-foreground hover:text-foreground transition-colors' }: { className?: string }) {
     return (
-        <button type="button" onClick={resetConsent} className="text-xs text-muted-foreground hover:text-foreground transition-colors">
+        <button type="button" onClick={resetConsent} className={className}>
             Cookie settings
         </button>
     );
