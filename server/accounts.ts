@@ -5,11 +5,14 @@
  * l'identifiant du compte connecté, jamais un identifiant envoyé par le navigateur.
  */
 import { MAX_FAVORITES, mentions, parseComment, parseName, REPORT_REASONS } from '../lib/account-rules';
+import { PAIR, parseRecord } from '../lib/match-record';
 import { rateLimitKey } from '../lib/rate-limit';
 import { collectStats, tidyEmpty, type AnalyticsEnv } from './analytics';
 import { saveAvatar, serveAvatar } from './avatar';
 import { allowed, isReady, siteOrigin, type AccountEnv, type ReadyEnv } from './env';
 import { finishLogin, startLogin } from './google';
+import { fail, json, readJson as readBody } from './http';
+import { keepMatch, matchesToCheck, parseClips, saveMatch } from './matches';
 import { clearedCookies, currentUser, now, type SessionUser } from './session';
 
 const ROUTES = /^\/api\/(auth|me|avatar|favorites|comments|notifications|admin)(\/|$)/;
@@ -25,31 +28,7 @@ const ADMIN_SESSION = 43_200;
 
 interface Context { waitUntil(task: Promise<unknown>): void }
 
-function json(data: unknown, status = 200, cookies: string[] = []): Response {
-    const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-    for (const cookie of cookies) headers.append('Set-Cookie', cookie);
-    return new Response(JSON.stringify(data), { status, headers });
-}
-const fail = (status: number, error: string) => json({ error }, status);
-
-/** Corps JSON, ou null s'il est trop gros ou illisible. */
-async function readJson(request: Request): Promise<Record<string, unknown> | null> {
-    if (!request.headers.get('content-type')?.startsWith('application/json') || !request.body) return null;
-    const decoder = new TextDecoder();
-    let size = 0;
-    let text = '';
-    for await (const chunk of request.body as unknown as AsyncIterable<Uint8Array>) {
-        size += chunk.byteLength;
-        if (size > MAX_BODY) return null;
-        text += decoder.decode(chunk, { stream: true });
-    }
-    try {
-        const body: unknown = JSON.parse(text + decoder.decode());
-        return typeof body === 'object' && body !== null && !Array.isArray(body) ? body as Record<string, unknown> : null;
-    } catch {
-        return null;
-    }
-}
+const readJson = (request: Request) => readBody(request, MAX_BODY);
 
 /** Numéro de clip ou de commentaire. */
 const parseId = (value: unknown) => {
@@ -253,6 +232,15 @@ async function moderate(request: Request, [kind, id = '', action]: string[], env
     }
     if (request.method === 'POST' && kind === 'tidy') {
         await tidyEmpty(env.DB);
+        return json({ ok: true });
+    }
+    if (kind === 'matches') {
+        if (request.method === 'GET') return json(await matchesToCheck(env.DB));
+        const body = await readJson(request);
+        const clips = parseClips(body?.clips);
+        const result = action === 'none' ? { pieces: null } : action === 'save' ? parseRecord(body?.result) : undefined;
+        if (request.method !== 'POST' || !PAIR.test(id) || !clips || (action !== 'keep' && !result)) return fail(400, 'invalid');
+        await (result ? saveMatch(env.DB, id, clips, result) : keepMatch(env.DB, id));
         return json({ ok: true });
     }
     if (request.method === 'GET' && kind === 'comments') {

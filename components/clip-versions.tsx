@@ -69,6 +69,8 @@ function stopLoading(video: HTMLVideoElement): (() => void) | null {
 export function ClipVersions({ versions, currentId }: { versions: ClipVersion[]; currentId: number }) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const [comparing, setComparing] = useState(false);
+    /** Autre version demandée par le lien (« &with= »), depuis /admin. */
+    const [wanted, setWanted] = useState(0);
     const resume = useRef<(() => void)[]>([]);
 
     useEffect(() => {
@@ -78,6 +80,7 @@ export function ClipVersions({ versions, currentId }: { versions: ClipVersion[];
                 const release = stopLoading(video);
                 if (release) resume.current.push(release);
             });
+            setWanted(Number(new URLSearchParams(window.location.search).get('with')));
             setComparing(true);
             dialogRef.current?.showModal();
             track('compare', from);
@@ -101,7 +104,7 @@ export function ClipVersions({ versions, currentId }: { versions: ClipVersion[];
     const mixed = finished.length > 0 && drawings.length > 0;
     const left = mixed ? finished : [current];
     const right = mixed ? drawings : versions.filter(version => version.id !== currentId);
-    const pick = (side: ClipVersion[]) => side.find(version => version.id === currentId) ?? side[0] ?? current;
+    const pick = (side: ClipVersion[]) => side.find(version => version.id === currentId) ?? side.find(version => version.id === wanted) ?? side[0] ?? current;
 
     return (
         <section aria-labelledby="versions-title">

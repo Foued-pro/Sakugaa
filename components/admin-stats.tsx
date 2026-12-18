@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AdminEmpty } from "@/components/admin-empty";
+import { AdminMatches } from "@/components/admin-matches";
 import { AdminVisits } from "@/components/admin-visits";
 import { GoogleButton } from "@/components/google-button";
 import { api, errorCode, useAccount } from "@/lib/account";
@@ -417,6 +418,7 @@ export function AdminStats() {
                             rows={stats.searches.map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.people ?? row.count, ...(row.people && { text: `${people(row.people)}, ${fmt(row.count)} pages` }) }))} />
                         <Ranking title="Ce que les gens tapent, et où ça mène" empty="Pas encore de texte noté."
                             rows={(stats.typed ?? []).map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
+                        <AdminMatches />
                         <AdminEmpty rows={stats.empty} tidiedAt={stats.tidiedAt ?? 0} />
                         <Ranking title="Recherches qui ne mènent à aucun clip" empty="Aucune."
                             rows={(stats.visits?.searches.ignored ?? []).map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />

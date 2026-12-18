@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
     return (
-        <LegalPage title="Privacy" updated="December 18, 2026">
+        <LegalPage title="Privacy" updated="December 19, 2026">
             <LegalSection title="When you visit the site">
                 <p>
                     I make Sakugaa on my own, and I&apos;d like to know if it works well for the people who use it. So the site
@@ -35,6 +35,16 @@ export default function PrivacyPage() {
                     the technical record of each request, which I need to spot errors and robots.
                 </p>
                 <CountingSwitch />
+            </LegalSection>
+
+            <LegalSection title="When you compare two versions">
+                <p>
+                    Your browser works out on its own how a clip lines up with its drawings. The result is then saved, so the next
+                    person doesn&apos;t have to wait for it. It only counts once somebody on another connection gets the same one, and to
+                    check that, the site keeps a temporary code based on your connection. If you tell me whether a comparison is right,
+                    the same kind of code makes sure each connection counts once. These codes are deleted after 30 days at most, and I
+                    can&apos;t tell who you are from them.
+                </p>
             </LegalSection>
 
             <LegalSection title="Cookies">

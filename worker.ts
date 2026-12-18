@@ -13,6 +13,7 @@ import { damagedState, ROUTER_STATE } from './lib/router-state';
 import { accountResponse } from './server/accounts';
 import { botLabel, checkAlerts, isInternal, isPlainRobot, logRequest, recordHit, saveSnapshot, type AnalyticsEnv } from './server/analytics';
 import { isReady } from './server/env';
+import { cleanMatches, matchResponse } from './server/matches';
 import { currentUser } from './server/session';
 
 interface Env extends AnalyticsEnv {
@@ -116,6 +117,8 @@ async function servePage(request: Request, url: URL, version: string, env: Env, 
 
 async function handle(request: Request, url: URL, env: Env, ctx: Context): Promise<Response> {
     if (SCANNER.test(url.pathname)) return new Response('Not found', { status: 404 });
+    const match = await matchResponse(request, url, env);
+    if (match) return match;
     const account = await accountResponse(request, url, env, ctx);
     if (account) return account;
     if (request.method !== 'GET') return next.fetch(request, env, ctx);
@@ -177,6 +180,7 @@ const worker = {
     /** Toutes les 15 minutes (voir « triggers » dans wrangler.jsonc). */
     async scheduled(_controller: unknown, env: Env, ctx: Context) {
         ctx.waitUntil(checkAlerts(env).catch(error => console.error('Alertes', error instanceof Error ? error.message : error)));
+        ctx.waitUntil(cleanMatches(env).catch(error => console.error('Calages', error instanceof Error ? error.message : error)));
         ctx.waitUntil(saveSnapshot(env).catch(error => console.error('Résumé', error instanceof Error ? error.message : error)));
     },
 };

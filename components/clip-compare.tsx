@@ -8,9 +8,12 @@ import { SharedTimeline } from "@/components/shared-timeline";
 import { HoldButton } from "@/components/hold-button";
 import { caption, Thumbnail, thumbnailClass } from "@/components/clip-thumbnail";
 import { NoMatchNote } from "@/components/no-match-note";
+import { MatchOpinion } from "@/components/match-opinion";
 import { MatchPreview, MatchProgressBar, showProgress } from "@/components/match-progress";
 import { matchClips, matchStill, unlockVideos, type FoundStill, type Match } from "@/lib/align";
-import { knownPieces } from "@/lib/known-matches";
+import { useAccount } from "@/lib/account";
+import { pairKey, recordOf, type MatchRecord } from "@/lib/match-record";
+import { shareMatch, storedMatch } from "@/lib/match-store";
 import { hasExtra, placeFor } from "@/lib/pieces";
 import type { ClipVersion } from "@/app/type/sakugabooru";
 
@@ -180,9 +183,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     const still = stillFound?.result ?? null;
     const fit = still ? fitStill(still) : undefined;
     const isPlayable = (clip: ClipVersion) => clip.isVideo || linked || (withStill && Boolean(clip.movingSrc) && Boolean(!stillFound || still));
-    const known = linked ? knownPieces(leftClip.movingSrc, rightClip.movingSrc) : null;
-    // L'adresse diffère de celle du lecteur de la page, sinon le navigateur fait attendre le deuxième chargement.
-    const found: Match | null = known ? { pieces: known, sources: [`${leftClip.movingSrc}?compare`, `${rightClip.movingSrc}?compare`] } : match?.pair === pair ? match : null;
+    const found: Match | null = match?.pair === pair ? match : null;
     const searching = (linked && !found) || (withStill && !stillFound);
     const pieces = found?.pieces ?? null;
     // Premier moment où les deux vidéos montrent la même chose.
@@ -339,16 +340,25 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     }, [pause, placeAt, pieces]);
 
     useEffect(() => {
-        if (!linked || known) return;
+        if (!linked) return;
         const controller = new AbortController();
         const { signal } = controller;
         // Vidéo trop lourde ou indisponible : on lit l'original. L'adresse diffère de celle
         // du lecteur de la page, sinon le navigateur fait attendre le deuxième chargement.
         const originals: Match = { pieces: null, sources: [`${leftClip.movingSrc}?compare`, `${rightClip.movingSrc}?compare`] };
-        matchClips(leftClip.movingSrc, rightClip.movingSrc, signal, progress => {
-            setBlocked(progress.blocked ? pair : '');
-            showProgress(rootRef.current, progress);
-        })
+        const key = pairKey(leftClip.movingSrc, rightClip.movingSrc);
+        const search = async (): Promise<Match> => {
+            const stored = await storedMatch(key, [leftClip.movingSrc, rightClip.movingSrc]);
+            signal.throwIfAborted();
+            if (stored && 'pieces' in stored) return { ...originals, pieces: stored.pieces };
+            const result = await matchClips(leftClip.movingSrc, rightClip.movingSrc, signal, progress => {
+                setBlocked(progress.blocked ? pair : '');
+                showProgress(rootRef.current, progress);
+            });
+            if (!signal.aborted) shareMatch(key, [leftClip.id, rightClip.id], recordOf(result.pieces));
+            return result;
+        };
+        search()
             .catch(() => (leftClip.isVideo && rightClip.isVideo ? originals : null))
             .then(result => {
                 if (signal.aborted) return;
@@ -356,17 +366,26 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                 else setUnreadable(pair);
             });
         return () => controller.abort();
-    }, [linked, known, leftClip, rightClip, pair]);
+    }, [linked, leftClip, rightClip, pair]);
 
     useEffect(() => {
         if (!withStill) return;
         const controller = new AbortController();
         const { signal } = controller;
         const [moving, drawing] = leftClip.movingSrc ? [leftClip, rightClip] : [rightClip, leftClip];
-        matchStill(moving.movingSrc, drawing.imageSrc, signal, progress => {
-            setBlocked(progress.blocked ? pair : '');
-            showProgress(rootRef.current, progress);
-        })
+        const key = pairKey(moving.movingSrc, drawing.imageSrc);
+        const search = async (): Promise<FoundStill> => {
+            const stored = await storedMatch(key, [moving.movingSrc, drawing.imageSrc]);
+            signal.throwIfAborted();
+            if (stored && 'still' in stored) return { ...stored.still, source: `${moving.movingSrc}?compare` };
+            const result = await matchStill(moving.movingSrc, drawing.imageSrc, signal, progress => {
+                setBlocked(progress.blocked ? pair : '');
+                showProgress(rootRef.current, progress);
+            });
+            if (!signal.aborted) shareMatch(key, [moving.id, drawing.id], { still: result });
+            return result;
+        };
+        search()
             .catch(() => null)
             .then(result => { if (!signal.aborted) setStillMatch({ pair: stillPair, result }); });
         return () => controller.abort();
@@ -378,6 +397,35 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         player.video.pause();
         player.seek(still.time);
     };
+
+    const admin = useAccount()?.admin;
+    const [first, second] = withStill && !leftClip.movingSrc ? [rightClip, leftClip] : [leftClip, rightClip];
+    const storeKey = pairKey(first.movingSrc, withStill ? second.imageSrc : second.movingSrc);
+    /** Calage fait à la main : pour toute la vidéo, ou seulement pour le passage affiché. */
+    const handMade = (whole: boolean): MatchRecord | null => {
+        const [a, b] = [leftRef.current, rightRef.current];
+        if (withStill) {
+            const player = a ?? b;
+            return still && player ? { still: { ...still, time: player.time(), sure: true } } : null;
+        }
+        if (!a || !b) return null;
+        const offset = b.time() - a.time();
+        if (whole || !pieces) return { pieces: [{ from: Math.max(0, -offset), to: a.video.duration, offset }] };
+        const at = Math.max(0, pieces.findLastIndex(piece => piece.from <= a.time()));
+        return recordOf(pieces.map((piece, index) => (index === at ? { from: piece.from, to: piece.to, offset } : piece)));
+    };
+    const shown = withStill ? still?.time != null : pieces !== null;
+    const opinion = storeKey && !searching && (shown || (admin && (linked || still))) && (
+        <MatchOpinion
+            key={storeKey}
+            pair={storeKey}
+            clips={[first.id, second.id]}
+            question={withStill ? 'Is this the right frame?' : 'Do both sides line up?'}
+            asked={shown}
+            passages={(pieces?.length ?? 0) > 1}
+            handMade={admin ? handMade : undefined}
+        />
+    );
 
     const restart = () => {
         const [a, b] = [leftRef.current, rightRef.current];
@@ -513,6 +561,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                             Back to this frame
                         </button>
                     )}
+                    {opinion}
                 </div>
             )}
 
@@ -552,6 +601,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                             <RotateCcw size={18} aria-hidden="true" />
                         </button>
                     </div>}
+                    {opinion}
                 </div>
             )}
         </div>
