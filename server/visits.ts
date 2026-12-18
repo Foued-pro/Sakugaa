@@ -31,6 +31,7 @@ export function prepareTables(db: Database): Promise<unknown> {
             path TEXT NOT NULL, detail TEXT NOT NULL, title TEXT NOT NULL, seconds INTEGER NOT NULL, country TEXT NOT NULL, device TEXT NOT NULL, source TEXT NOT NULL)`),
         db.prepare('CREATE INDEX IF NOT EXISTS steps_at ON steps(at)'),
         db.prepare('CREATE TABLE IF NOT EXISTS snapshots (at INTEGER PRIMARY KEY, quarter TEXT NOT NULL, day TEXT)'),
+        db.prepare('CREATE TABLE IF NOT EXISTS marks (name TEXT PRIMARY KEY, at INTEGER NOT NULL)'),
     ]).catch(error => { ready = null; throw error; });
     return ready;
 }

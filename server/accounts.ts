@@ -6,7 +6,7 @@
  */
 import { MAX_FAVORITES, mentions, parseComment, parseName, REPORT_REASONS } from '../lib/account-rules';
 import { rateLimitKey } from '../lib/rate-limit';
-import { collectStats, type AnalyticsEnv } from './analytics';
+import { collectStats, tidyEmpty, type AnalyticsEnv } from './analytics';
 import { saveAvatar, serveAvatar } from './avatar';
 import { allowed, isReady, siteOrigin, type AccountEnv, type ReadyEnv } from './env';
 import { finishLogin, startLogin } from './google';
@@ -250,6 +250,10 @@ async function moderate(request: Request, [kind, id = '', action]: string[], env
         const asked = Number(new URL(request.url).searchParams.get('days'));
         const days = [1, 7, 30].includes(asked) ? asked : 7;
         return json(await collectStats(env as AnalyticsEnv, days));
+    }
+    if (request.method === 'POST' && kind === 'tidy') {
+        await tidyEmpty(env.DB);
+        return json({ ok: true });
     }
     if (request.method === 'GET' && kind === 'comments') {
         const before = parseId(new URL(request.url).searchParams.get('before')) ?? 1e12;

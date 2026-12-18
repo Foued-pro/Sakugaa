@@ -326,7 +326,10 @@ export interface Stats {
     /** Comparateur : ouvert par un lien (accueil, Updates) ou depuis un clip, pages où il est proposé, image de l'accueil glissée. */
     comparisons?: { link: number; clip: number; offered: number; slider: number };
     searches: (Omit<Searched, 'people'> & { people?: number })[];
-    empty: { query: string; count: number }[];
+    /** « last » : dernière fois, en secondes ; absent des anciens résumés. */
+    empty: { query: string; count: number; last?: number }[];
+    /** Les recherches vides d'avant cette date sont rangées : elles ne reviennent que si quelqu'un les refait. */
+    tidiedAt?: number;
     /** Texte tapé et étiquettes trouvées ; absent des anciens résumés. */
     typed?: { query: string; count: number }[];
     referrers: { host: string; count: number }[];
@@ -350,6 +353,32 @@ export interface Stats {
 const MAX_VIEWS = 30_000;
 const MAX_LIST = 300;
 
+type D1 = NonNullable<AnalyticsEnv['DB']>;
+const TIDIED = 'empty';
+async function tidiedSince(db: D1): Promise<number> {
+    await prepareTables(db);
+    return (await db.prepare('SELECT at FROM marks WHERE name = ?').bind(TIDIED).first<{ at: number }>())?.at ?? 0;
+}
+
+/** Range les recherches vides vues jusqu'ici, après une correction par exemple. */
+export async function tidyEmpty(db: D1): Promise<void> {
+    await prepareTables(db);
+    await db.prepare('INSERT OR REPLACE INTO marks (name, at) VALUES (?, ?)').bind(TIDIED, Math.floor(Date.now() / 1000)).run();
+}
+
+/** Recherches vides, une ligne par minute → une par recherche. Une recherche revenue ne compte que ses nouvelles fois. */
+function emptyList(rows: Row[], tidiedAt: number): Stats['empty'] {
+    const list = new Map<string, { query: string; count: number; last: number }>();
+    for (const row of rows) {
+        const at = Date.parse(isoOf(row.slot)) / 1000;
+        const query = String(row.query);
+        const known = list.get(query);
+        if (!known) list.set(query, { query, count: n(row.n), last: at });
+        else if (known.last < tidiedAt || at >= tidiedAt) known.count += n(row.n);
+    }
+    return [...list.values()].sort((a, b) => Number(b.last >= tidiedAt) - Number(a.last >= tidiedAt) || b.count - a.count).slice(0, MAX_LIST);
+}
+
 /** Un seul jour demandé : les 24 dernières heures, heure par heure. */
 export async function collectStats(env: AnalyticsEnv, days: number): Promise<Stats> {
     const hourly = days === 1;
@@ -370,14 +399,14 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         [], problems, table,
     );
 
-    const [requests, visitors, views, earlier, origins, events, empty, typed, referrers, countries, cities, devices, browsers, systems, languages, errors, notes, users, comments, favorites, totalAccounts, cloud, members, visits, active] = await Promise.all([
+    const [requests, visitors, views, earlier, origins, events, empty, typed, referrers, countries, cities, devices, browsers, systems, languages, errors, notes, users, comments, favorites, totalAccounts, cloud, members, visits, active, tidiedAt] = await Promise.all([
         q('requêtes', `SELECT ${day} AS day, blob5 AS bot, double1 >= 500 AS failed, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND ${period} GROUP BY day, bot, failed`),
         q('visiteurs', `SELECT ${day} AS day, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY day, visitor LIMIT 50000`),
         q('pages', `SELECT blob2 AS path, blob8 AS title, blob3 AS query, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY path, title, query, visitor ORDER BY n DESC LIMIT ${MAX_VIEWS}`),
         q('période précédente', `SELECT blob2 AS path, blob3 AS query, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND timestamp >= toDateTime(${since - (nowSeconds - since)}) AND timestamp < toDateTime(${since}) GROUP BY path, query, visitor ORDER BY n DESC LIMIT ${MAX_VIEWS}`),
         q('comparaisons', `SELECT blob3 AS origin, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'compare' AND blob5 = '' AND ${period} GROUP BY origin`),
         q('événements', `SELECT blob1 AS name, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob5 = '' AND ${period} GROUP BY name`),
-        q('sans résultat', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'empty' AND blob5 = '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 300`),
+        q('sans résultat', `SELECT blob3 AS query, toStartOfInterval(timestamp, INTERVAL '1' MINUTE) AS slot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'empty' AND blob5 = '' AND ${period} GROUP BY query, slot ORDER BY slot DESC LIMIT 5000`),
         q('textes tapés', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'search' AND blob5 = '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 300`),
         q('provenances', `SELECT blob7 AS host, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob7 != '' AND ${period} GROUP BY host ORDER BY n DESC LIMIT 10`),
         q('pays', `SELECT blob4 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY country ORDER BY n DESC LIMIT 10`),
@@ -397,6 +426,7 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         settle(db.prepare('SELECT name, created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 20').all<Stats['members'][number]>().then(r => r.results), [], problems, 'pseudos'),
         settle<VisitStats | null>(collectVisits(db, since), null, problems, 'visites'),
         settle(countActive(db), 0, problems, 'en ce moment'),
+        settle(tidiedSince(db), 0, problems, 'recherches rangées'),
     ]);
 
     const list = slotsBack(hourly ? 24 : days, hourly);
@@ -484,7 +514,8 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
             offered: event('comparable'), slider: event('slider'),
         },
         searches: searched(viewed, MAX_LIST),
-        empty: empty.map(row => ({ query: String(row.query), count: n(row.n) })),
+        empty: emptyList(empty, tidiedAt),
+        tidiedAt,
         typed: typed.map(row => ({ query: String(row.query), count: n(row.n) })),
         referrers: referrers.map(row => ({ host: String(row.host), count: n(row.n) })),
         countries: countries.map(row => ({ country: String(row.country) || '?', count: n(row.n) })),

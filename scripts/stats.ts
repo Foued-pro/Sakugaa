@@ -7,7 +7,9 @@
  *   npm run stats -- --local               base locale
  */
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { betterSearch, buildIndex } from '../lib/tag-index';
 import type { Stats } from '../server/analytics';
 
 const args = process.argv.slice(2);
@@ -58,7 +60,12 @@ if (hour?.day) {
     console.log('Comparateur :', JSON.stringify(stats.comparisons));
     console.log('Recherches :', stats.searches.map(row => `${row.query} (${row.people ?? '?'} pers., ${row.count} pages)`).join(', '));
     console.log('Textes tapés :', (stats.typed ?? []).map(row => `${row.query} (${row.count})`).join(', ') || 'aucun');
-    console.log('Sans résultat :', stats.empty.map(row => `${row.query} (${row.count})`).join(', '));
+    const read = (file: string) => JSON.parse(readFileSync(join('public', file), 'utf8'));
+    const index = buildIndex({ ...read('search-index.json'), names: read('anime-names.json'), parts: read('anime-parts.json') });
+    const state = (row: Stats['empty'][number]) => betterSearch(index, row.query)?.tags.length === 1 ? 'fixed' : (row.last ?? Infinity) >= (stats.tidiedAt ?? 0) ? 'open' : 'old';
+    for (const [name, label] of [['open', 'Sans résultat, à regarder'], ['fixed', 'Sans résultat, comprises maintenant'], ['old', 'Sans résultat, rangées']] as const) {
+        console.log(`${label} :`, stats.empty.filter(row => state(row) === name).map(row => `${row.query} (${row.count}${row.last ? `, ${when(row.last)}` : ''})`).join(' ; ') || 'aucune');
+    }
     console.log('Provenances :', stats.referrers.map(row => `${row.host} (${row.count})`).join(', '));
     console.log('Navigateurs, systèmes, langues :', [stats.browsers, stats.systems, stats.languages].map(rows => (rows ?? []).map(row => `${row.name} (${row.count})`).join(', ') || 'rien').join(' | '));
     title('Erreurs (« recent » : en cours)');

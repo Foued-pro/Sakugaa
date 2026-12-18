@@ -53,6 +53,15 @@ function wholeSeries(byName: Map<string, Entry>, entry: Entry): Entry {
     return series && series[1] === 's' && series[2] >= entry[2] ? series : entry;
 }
 
+/** Mots courants que Sakugabooru nomme autrement. */
+const WORDS: Record<string, string> = {
+    run: 'running', runs: 'running', sprint: 'running', walk: 'walk_cycle',
+    sad: 'crying', sadness: 'crying', cry: 'crying', tears: 'crying',
+    fight: 'fighting', fights: 'fighting', battle: 'fighting', dance: 'dancing', fly: 'flying', fall: 'falling',
+    robot: 'mecha', robots: 'mecha', transformation: 'henshin', smear: 'smears', 'impact frame': 'impact_frames',
+    'key animation': 'genga', storyboards: 'storyboard', layouts: 'layout', thunder: 'lightning', electricity: 'lightning',
+};
+
 export function buildIndex({ tags, aliases, names, parts = {} }: IndexFile): TagIndex {
     const byName = new Map(tags.map(entry => [entry[0], entry]));
     const keyed = tags.map(entry => ({ entry, key: nameKey(entry[0]) }));
@@ -68,6 +77,7 @@ export function buildIndex({ tags, aliases, names, parts = {} }: IndexFile): Tag
     // Les noms d'abord : « demon slayer » mène à toute la série, pas à une seule saison.
     for (const [tag, list] of Object.entries(names)) for (const text of list) addOther(text, byName.get(tag));
     for (const [alias, target] of Object.entries(aliases)) addOther(alias, byName.get(target));
+    for (const [word, target] of Object.entries(WORDS)) addOther(word, byName.get(target));
     // « fate_series » répond aussi à « fate », « nakamura yutaka » à « yutaka nakamura ».
     for (const { entry, key } of keyed) {
         const words = key.split(' ');
@@ -284,4 +294,11 @@ export function understand(index: TagIndex, text: string, picked = false): Under
     const [anime, ...otherAnime] = names(kind => kind === 's');
     const tags = [...new Set(found.map(entry => entry[0]))].filter(tag => tag === anime || !otherAnime.includes(tag));
     return { tags, missed: missed.join(' '), otherAnime, ...(corrected && { typed: text.trim() }) };
+}
+
+/** Une recherche restée vide, relue avec ce que le site sait maintenant ; null si elle ne mène toujours à rien de connu. */
+export function betterSearch(index: TagIndex, query: string): Understood | null {
+    const found = understand(index, query.replace(/_/g, ' '));
+    const better = !/(^| )-/.test(query) && found.tags.join(' ') !== query && found.tags.every(tag => index.byName.has(tag) || isSeasonTag(tag));
+    return better ? found : null;
 }
