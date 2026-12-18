@@ -7,6 +7,13 @@ const TAGS = 'public/tags.json';
 const ARTISTS = 'public/artists.json';
 const ANIME = 'public/anime.json';
 const INDEX = 'public/search-index.json';
+const ANIME_NAMES = 'public/anime-names.json';
+/** Les autres noms pèsent lourd : seulement ceux, courts, des anime qui ont assez de clips. */
+const NAMED_FROM = 20;
+const NAME_LENGTH = 40;
+/** Écrits par scripts/anime-names.ts. */
+const NAMES = JSON.parse(fs.readFileSync('data/anime-names.json', 'utf8')) as Record<string, string[]>;
+const HIDDEN = new Set(JSON.parse(fs.readFileSync('data/hidden-anime.json', 'utf8')) as string[]);
 const ALIAS_PAGES = 60;
 /** Les étiquettes générales qui annoncent au plus ce nombre de clips sont recomptées. */
 const RARE = 5;
@@ -18,12 +25,18 @@ async function main() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json() as SourceTag[];
     if (!Array.isArray(data) || data.length === 0) throw new Error('empty response');
+    // Anime dont aucun clip n'est visible : même traitement qu'une étiquette vide.
+    for (const tag of data) if (HIDDEN.has(tag.name)) tag.count = 0;
     const artists = data.filter(t => t.type === ARTIST_TYPE && t.count > 0 && t.name !== 'artist_unknown');
     // Une étiquette sans clip ne mène à rien : elle n'est pas proposée.
     fs.writeFileSync(TAGS, JSON.stringify(data.filter(t => t.count > 0).map(t => t.name)));
     fs.writeFileSync(ARTISTS, JSON.stringify(artists.map(t => [t.name, t.count])));
     const anime = data.filter(t => t.type === ANIME_TYPE && t.count > 0);
     fs.writeFileSync(ANIME, JSON.stringify(anime.map(t => [t.name, t.count])));
+    const names = anime.filter(t => t.count >= NAMED_FROM)
+        .map(t => [t.name, (NAMES[t.name] ?? []).filter(name => name.length <= NAME_LENGTH)] as const)
+        .filter(([, list]) => list.length > 0);
+    fs.writeFileSync(ANIME_NAMES, JSON.stringify(Object.fromEntries(names)));
     console.log(`✓ ${data.length} tags, ${artists.length} artists and ${anime.length} anime written`);
     const aliases = await fetchAliases(data).catch(error => { console.warn(`⚠ Aliases not refreshed (${error.message})`); return {}; });
     await writeIndex(data, aliases);

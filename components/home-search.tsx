@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Search, X } from "lucide-react";
 import { SuggestionList } from "@/components/tag-search";
-import { loadTagIndex, suggest, toTag, type Suggestion } from "@/lib/tag-index";
+import { loadTagIndex, searchQuery, suggest, toTag, understand, type Suggestion } from "@/lib/tag-index";
 
 interface QuickTag {
     label: string;
@@ -20,14 +20,13 @@ export function HomeSearch({ size = "normal", centered = false, quickTags }: { s
     const [selected, setSelected] = useState(-1);
     const latest = useRef("");
 
-    const submitTag = (raw: string) => {
-        const clean = toTag(raw);
+    const submitTag = async (raw: string) => {
         latest.current = "";
         setValue("");
         setSuggestions([]);
         setSelected(-1);
-        const query = clean ? `?${new URLSearchParams({ search: clean })}` : "";
-        startTransition(() => router.push(`/animations${query}`));
+        const query = toTag(raw) ? searchQuery("search", understand(await loadTagIndex(), raw)) : "";
+        startTransition(() => router.push(query ? `/animations?${query}` : "/animations"));
     };
 
     const onChange = async (next: string) => {

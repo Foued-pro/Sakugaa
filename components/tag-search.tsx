@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Minus, Search, X } from "lucide-react";
-import { KIND_LABEL, loadTagIndex, suggest, toTag, type Suggestion } from "@/lib/tag-index";
+import { TrackEmpty } from "@/components/page-views";
+import { KIND_LABEL, loadTagIndex, searchQuery, suggest, toTag, understand, type Suggestion } from "@/lib/tag-index";
 
 interface TagSearchProps {
     /** Étiquettes choisies ; « -cgi » exclut une étiquette. */
@@ -43,10 +45,12 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
         latest.current = '';
     }, [tagsKey]);
 
-    const go = (next: string[]) => {
-        const params = new URLSearchParams(keep);
-        if (next.length) params.set(param, next.join(' '));
-        const query = params.toString();
+    const notice = useSearchParams();
+    const missed = (notice.get('missed') ?? '').slice(0, 80);
+    const otherAnime = (notice.get('other') ?? '').split(' ').filter(Boolean).slice(0, 3);
+
+    const go = (next: string[], missed = '', otherAnime: string[] = []) => {
+        const query = searchQuery(param, { tags: next, missed, otherAnime }, keep);
         startTransition(() => router.push(query ? `${basePath}?${query}` : basePath));
     };
 
@@ -57,10 +61,20 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
         setSelected(-1);
     };
 
-    const add = (tag: string) => {
-        const clean = toTag(tag).replace(/^-+/, '');
+    const add = async (text: string) => {
         reset();
-        if (clean && !tags.includes(clean) && !tags.includes(`-${clean}`)) go([...tags, clean]);
+        if (!toTag(text).replace(/^-+/, '')) return;
+        const index = await loadTagIndex();
+        const { tags: typed, missed, otherAnime } = understand(index, text);
+        const isAnime = (tag: string) => index.byName.get(tag)?.[1] === 's';
+        const anime = typed.find(isAnime);
+        // La page est déjà celle d'un anime : un autre se cherche parmi tous les clips.
+        if (withoutAnime && anime && anime !== own) return startTransition(() => router.push(`/animations?${searchQuery('search', { tags: typed, missed, otherAnime })}`));
+        const added = typed.filter(tag => tag !== own && !tags.includes(tag) && !tags.includes(`-${tag}`));
+        if (!added.length && !missed) return;
+        // Un clip n'appartient qu'à un seul anime : le nouveau remplace l'ancien.
+        const kept = added.some(isAnime) ? tags.filter(tag => !isAnime(tag)) : tags;
+        go([...kept, ...added], missed, otherAnime);
     };
 
     /** Une étiquette choisie passe de « avec » à « sans », et inversement. */
@@ -128,6 +142,24 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
 
                 {suggestions.length > 0 && <SuggestionList id="tag-suggestions" suggestions={suggestions} selected={selected} onPick={add} />}
             </form>
+
+            {(missed || otherAnime.length > 0) && (
+                <div role="status" className="text-sm text-muted-foreground space-y-1">
+                    {missed && <p>No tag matches <span className="text-foreground">“{missed}”</span>, so it was left out.</p>}
+                    {otherAnime.length > 0 && (
+                        <p>
+                            A clip belongs to one anime only. Left out:{' '}
+                            {otherAnime.map((tag, i) => (
+                                <span key={tag}>
+                                    {i > 0 && ', '}
+                                    <Link href={`/animations?${new URLSearchParams({ search: tag })}`} prefetch={false} className="text-foreground underline underline-offset-4">{label(tag)}</Link>
+                                </span>
+                            ))}
+                        </p>
+                    )}
+                    <TrackEmpty query={missed} />
+                </div>
+            )}
 
             {tags.length > 0 && (
                 <div className="flex flex-col gap-2">

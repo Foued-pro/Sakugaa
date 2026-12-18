@@ -7,12 +7,14 @@ import { Pagination } from '@/components/pagination';
 import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
 import { TagSearch } from '@/components/tag-search';
 import { TrackEmpty } from '@/components/page-views';
+import { EmptySearch } from '@/components/empty-search';
 import { animeHref, artistHref } from '@/lib/featured-artists';
 import { getClipCount, getClips, PAGE_SIZE, prettyTag, resolveAnime, resolveArtist } from '@/lib/sakuga';
 
 export const dynamic = 'force-dynamic';
 
 const POPULAR_TAGS = ['yutaka_nakamura', 'jujutsu_kaisen', 'impact_frames', 'debris'];
+const POPULAR_ANIME = 'jujutsu_kaisen';
 /** Étiquette de Sakugabooru pour les dessins : genga, layouts, storyboards… */
 const DRAWINGS = 'production_materials';
 
@@ -62,18 +64,31 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
     };
 }
 
-async function Results({ tags, page }: { tags: string[]; page: number }) {
+async function Results({ tags, page, anime }: { tags: string[]; page: number; anime: string[] }) {
     const [clips, total] = await Promise.all([getClips(tags.join(' '), page), getClipCount(tags.join(' '))]);
     const last = total === null ? undefined : Math.max(1, Math.min(5000, Math.ceil(total / PAGE_SIZE)));
 
     if (clips.length === 0) {
+        const wanted = tags.filter(tag => !tag.startsWith('-'));
         return (
             <div className="text-center py-24">
-                {page === 1 && <TrackEmpty query={tags.join(' ')} />}
+                {page === 1 && (anime.length > 1 ? <TrackEmpty query={tags.join(' ')} /> : <EmptySearch query={tags.join(' ')} />)}
                 <h2 className="text-2xl font-bold text-foreground mb-2">No clips found</h2>
                 <p className="text-muted-foreground mb-8">
-                    {page > 1 ? 'You have reached the end of this list.' : 'Try removing a tag, or pick a suggestion while typing.'}
+                    {page > 1 ? 'You have reached the end of this list.'
+                        : anime.length > 1 ? 'A clip belongs to one anime only. Pick one:'
+                            : wanted.length > 1 ? 'No clip has all of these at once. Try one:'
+                                : 'Try another spelling, or pick a suggestion while typing.'}
                 </p>
+                {page === 1 && wanted.length > 1 && (
+                    <div className="mb-8 flex flex-wrap justify-center gap-2.5">
+                        {(anime.length > 1 ? anime : wanted).map(tag => (
+                            <Link key={tag} href={listHref([tag])} prefetch={false} className="btn-smooth text-sm px-4 py-2 rounded-full font-medium border bg-card text-foreground border-border hover:border-white/30">
+                                <PendingLabel>{prettyTag(tag)}</PendingLabel>
+                            </Link>
+                        ))}
+                    </div>
+                )}
                 <Link href={page > 1 ? listHref(tags) : '/animations'} className="btn-smooth inline-flex px-7 py-3.5 rounded-full border border-white/15 bg-[#23232C] text-foreground text-sm font-semibold hover:bg-[#2E2E3A] hover:border-white/30">
                     {page > 1 ? 'Back to first page' : 'Browse all clips'}
                 </Link>
@@ -93,6 +108,8 @@ async function Results({ tags, page }: { tags: string[]; page: number }) {
 export default async function AnimationsPage({ searchParams }: PageProps) {
     const { tags, page } = await parse(searchParams);
     const subject = describeTags(tags);
+    const found = await Promise.all(tags.map(tag => tag.startsWith('-') ? null : resolveAnime(tag).catch(() => null)));
+    const anime = tags.filter((_, i) => found[i]);
 
     return (
         <main className="min-h-screen bg-background text-foreground">
@@ -124,10 +141,12 @@ export default async function AnimationsPage({ searchParams }: PageProps) {
                         <span className="text-xs font-medium text-muted-foreground mr-1">Popular:</span>
                         {POPULAR_TAGS.map(tag => {
                             const active = tags.includes(tag);
+                            // Un clip n'appartient qu'à un seul anime : celui-ci remplace l'autre.
+                            const others = tag === POPULAR_ANIME ? tags.filter(t => !anime.includes(t)) : tags;
                             return (
                                 <Link
                                     key={tag}
-                                    href={listHref(active ? tags.filter(t => t !== tag) : [...tags, tag])}
+                                    href={listHref(active ? tags.filter(t => t !== tag) : [...others, tag])}
                                     prefetch={false}
                                     className={`btn-smooth text-xs px-3.5 py-1.5 rounded-full font-medium border ${
                                         active
@@ -144,7 +163,7 @@ export default async function AnimationsPage({ searchParams }: PageProps) {
             </div>
 
             <div className={`${CONTAINER} pb-20 min-h-[60vh]`}>
-                <Results tags={tags} page={page} />
+                <Results tags={tags} page={page} anime={anime} />
             </div>
         </main>
     );

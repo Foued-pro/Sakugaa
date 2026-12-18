@@ -4,9 +4,12 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { animeHref, animeName, artistHref } from "@/lib/featured-artists";
+import { nameKey } from "@/lib/name-key";
 import { prettyTag } from "@/lib/pretty-tag";
+import { loadAnimeNames } from "@/lib/tag-index";
 
-type Artist = [name: string, count: number];
+/** « keys » : le nom et, pour un anime, ses autres noms (« Attack on Titan »), prêts à comparer. */
+type Artist = [name: string, count: number, keys: string[]];
 const MAX_RESULTS = 8;
 
 type Kind = 'artist' | 'anime';
@@ -21,8 +24,11 @@ const lists = new Map<Kind, Promise<Artist[]>>();
 function loadList(kind: Kind) {
     let list = lists.get(kind);
     if (!list) {
-        list = fetch(KINDS[kind].file)
-            .then(res => res.ok ? res.json() as Promise<Artist[]> : Promise.reject(new Error(String(res.status))))
+        list = Promise.all([
+            fetch(KINDS[kind].file).then(res => res.ok ? res.json() as Promise<[string, number][]> : Promise.reject(new Error(String(res.status)))),
+            kind === 'anime' ? loadAnimeNames() : {} as Record<string, string[]>,
+        ])
+            .then(([entries, names]) => entries.map(([name, count]): Artist => [name, count, [name, ...(names[name] ?? [])].map(nameKey)]))
             .catch(() => { lists.delete(kind); return []; });
         lists.set(kind, list);
     }
@@ -40,11 +46,11 @@ export function ArtistSearch({ kind = 'artist' }: { kind?: Kind }) {
     const [selected, setSelected] = useState(0);
 
     // Les mots peuvent être tapés dans n'importe quel ordre : « nakamura yutaka ».
-    const words = value.toLowerCase().split(/[\s_]+/).filter(Boolean);
+    const words = nameKey(value).split(' ').filter(Boolean);
     const results: Artist[] = [];
     if (words.join('').length >= 2) {
         for (const artist of artists) {
-            if (words.every(word => artist[0].includes(word))) results.push(artist);
+            if (artist[2].some(key => words.every(word => key.includes(word)))) results.push(artist);
             if (results.length === MAX_RESULTS) break;
         }
     }

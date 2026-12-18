@@ -4,6 +4,7 @@
  * directement le HTML rempli, sans aller-retour supplémentaire.
  */
 import { cache } from 'react';
+import hiddenAnime from '@/data/hidden-anime.json';
 import { cachedFetch } from '@/lib/edge-cache';
 import { prettyTag } from '@/lib/pretty-tag';
 import { frameUrl, imageUrl, videoUrl } from '@/lib/proxy';
@@ -251,7 +252,7 @@ export const resolveArtist = cache((rawSlug: string) => resolveTag(rawSlug, 'art
 export const resolveAnime = cache((rawSlug: string) => resolveTag(rawSlug, 'anime'));
 
 /** Anime dont Sakugabooru cache tous les clips : l'étiquette compte des clips, mais aucun n'est visible. */
-export const HIDDEN_SERIES = new Set(['mob_psycho_100_series', 'mob_psycho_100_ii', 'mob_psycho_100', 'mob_psycho_100_iii']);
+export const HIDDEN_SERIES = new Set<string>(hiddenAnime);
 
 /** Les anime qui ont le plus de clips sur Sakugabooru. */
 export async function getTopSeries(limit: number): Promise<ArtistTag[]> {

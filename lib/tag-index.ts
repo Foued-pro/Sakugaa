@@ -1,8 +1,10 @@
 /**
  * Suggestions des barres de recherche, côté navigateur. L'index (public/search-index.json,
  * écrit par scripts/fetch-tags.ts) donne pour chaque étiquette son genre et son nombre de
- * clips, triées du plus au moins de clips, plus les synonymes de Sakugabooru.
+ * clips, triées du plus au moins de clips, plus les synonymes de Sakugabooru et les autres
+ * noms des anime (« Attack on Titan », « AoT » pour shingeki_no_kyojin).
  */
+import { nameKey } from '@/lib/name-key';
 
 export type TagKind = 'a' | 's' | 't';
 
@@ -16,19 +18,66 @@ export interface Suggestion {
     via?: string;
 }
 
-interface TagIndex {
-    tags: [name: string, kind: TagKind, count: number][];
+type Entry = [name: string, kind: TagKind, count: number];
+
+interface IndexFile {
+    tags: Entry[];
     aliases: Record<string, string>;
-    byName: Map<string, [string, TagKind, number]>;
+    names: Record<string, string[]>;
 }
 
-// L'index (200 Ko compressé) n'est téléchargé que si le visiteur utilise une recherche.
+export interface TagIndex {
+    tags: { entry: Entry; key: string }[];
+    byName: Map<string, Entry>;
+    /** Étiquette de chaque nom écrit sous sa forme de comparaison (voir nameKey). */
+    byKey: Map<string, Entry>;
+    /** Synonymes et autres noms, tels qu'affichés. */
+    others: { key: string; text: string; entry: Entry }[];
+}
+
+export function buildIndex({ tags, aliases, names }: IndexFile): TagIndex {
+    const byName = new Map(tags.map(entry => [entry[0], entry]));
+    const keyed = tags.map(entry => ({ entry, key: nameKey(entry[0]) }));
+    const byKey = new Map<string, Entry>();
+    for (const { entry, key } of keyed) if (!byKey.has(key)) byKey.set(key, entry);
+    const others: TagIndex['others'] = [];
+    const addOther = (text: string, entry: Entry | undefined) => {
+        const key = nameKey(text);
+        if (!entry || !key) return;
+        others.push({ key, text, entry });
+        if (!byKey.has(key)) byKey.set(key, entry);
+    };
+    // Les noms d'abord : « demon slayer » mène à toute la série, pas à une seule saison.
+    for (const [tag, list] of Object.entries(names)) for (const text of list) addOther(text, byName.get(tag));
+    for (const [alias, target] of Object.entries(aliases)) addOther(alias, byName.get(target));
+    // « fate_series » répond aussi à « fate », « nakamura yutaka » à « yutaka nakamura ».
+    for (const { entry, key } of keyed) {
+        const words = key.split(' ');
+        const variant = entry[1] === 's' && key.endsWith(' series') ? key.slice(0, -7)
+            : entry[1] === 'a' && words.length === 2 ? `${words[1]} ${words[0]}` : '';
+        if (variant && !byKey.has(variant)) byKey.set(variant, entry);
+    }
+    return { tags: keyed, byName, byKey, others };
+}
+
+let namesPromise: Promise<Record<string, string[]>> | null = null;
+/** Autres noms des anime. Sans eux, la recherche marche quand même avec les étiquettes. */
+export function loadAnimeNames(): Promise<Record<string, string[]>> {
+    namesPromise ??= fetch('/anime-names.json')
+        .then(res => res.ok ? res.json() as Promise<Record<string, string[]>> : Promise.reject(new Error(String(res.status))))
+        .catch(() => { namesPromise = null; return {}; });
+    return namesPromise;
+}
+
+// L'index et les noms (400 Ko compressés) ne sont téléchargés que si le visiteur utilise une recherche.
 let indexPromise: Promise<TagIndex> | null = null;
 export function loadTagIndex(): Promise<TagIndex> {
-    indexPromise ??= fetch('/search-index.json')
-        .then(res => res.ok ? res.json() as Promise<Omit<TagIndex, 'byName'>> : Promise.reject(new Error(String(res.status))))
-        .then(index => ({ ...index, byName: new Map(index.tags.map(entry => [entry[0], entry])) }))
-        .catch(() => { indexPromise = null; return { tags: [], aliases: {}, byName: new Map() }; });
+    indexPromise ??= Promise.all([
+        fetch('/search-index.json').then(res => res.ok ? res.json() as Promise<Omit<IndexFile, 'names'>> : Promise.reject(new Error(String(res.status)))),
+        loadAnimeNames(),
+    ])
+        .then(([index, names]) => buildIndex({ ...index, names }))
+        .catch(() => { indexPromise = null; return buildIndex({ tags: [], aliases: {}, names: {} }); });
     return indexPromise;
 }
 
@@ -37,38 +86,83 @@ export function toTag(text: string): string {
     return text.trim().toLowerCase().replace(/\s+/g, '_');
 }
 
-/** Étiquettes qui commencent par la saisie, puis synonymes, puis celles qui la contiennent. */
+/** Étiquettes qui commencent par la saisie, puis synonymes et autres noms, puis celles qui la contiennent. */
 export function suggest(index: TagIndex, text: string, allowed: (name: string, kind: TagKind) => boolean, limit = 8): Suggestion[] {
-    const query = toTag(text);
+    const query = nameKey(text);
     if (query.length < 2) return [];
-    const ok = (entry: [string, TagKind, number] | undefined): entry is [string, TagKind, number] => !!entry && allowed(entry[0], entry[1]);
+    const ok = ([name, kind]: Entry) => allowed(name, kind);
 
-    const viaAlias = new Map<string, string>();
-    for (const [alias, target] of Object.entries(index.aliases)) {
-        if (alias.startsWith(query) && ok(index.byName.get(target)) && (!viaAlias.has(target) || alias === query)) viaAlias.set(target, alias);
+    const via = new Map<Entry, string>();
+    for (const { key, text: other, entry } of index.others) {
+        if ((key.startsWith(query) || (query.length > 2 && key.includes(` ${query}`))) && ok(entry) && (key === query || other.length < (via.get(entry)?.length ?? Infinity))) via.set(entry, other);
     }
-
     // L'index est trié par nombre de clips : on peut s'arrêter aux premiers résultats.
-    const starts: string[] = [];
-    const contains: string[] = [];
-    for (const entry of index.tags) {
+    const starts: Entry[] = [];
+    const contains: Entry[] = [];
+    for (const { entry, key } of index.tags) {
         if (!ok(entry)) continue;
-        if (entry[0].startsWith(query)) starts.push(entry[0]);
-        else if (contains.length < limit && entry[0].includes(query)) contains.push(entry[0]);
+        if (key.startsWith(query)) starts.push(entry);
+        else if (contains.length < limit && key.includes(query)) contains.push(entry);
         if (starts.length === limit) break;
     }
-    const exactAlias = index.aliases[query];
-    const names = [...new Set([
-        ...(starts[0] === query ? [query] : []),
-        ...(exactAlias && ok(index.byName.get(exactAlias)) ? [exactAlias] : []),
-        ...starts,
-        ...viaAlias.keys(),
-        ...contains,
-    ])].slice(0, limit);
-
-    return names.map(name => {
-        const [, kind, count] = index.byName.get(name)!;
-        const via = viaAlias.get(name);
-        return { name, kind, count, ...(via && !name.startsWith(query) ? { via } : {}) };
+    const exact = index.byKey.get(query);
+    const byCount = [...via.keys()].sort((a, b) => b[2] - a[2]);
+    return [...new Set([...(exact && ok(exact) ? [exact] : []), ...starts, ...byCount, ...contains])].slice(0, limit).map(entry => {
+        const other = via.get(entry);
+        return { name: entry[0], kind: entry[1], count: entry[2], ...(other && !nameKey(entry[0]).startsWith(query) ? { via: other } : {}) };
     });
+}
+
+export interface Understood {
+    /** Étiquettes reconnues, un seul anime au plus. */
+    tags: string[];
+    /** Mots qui ne correspondent à rien. */
+    missed: string;
+    /** Anime laissés de côté : un clip n'appartient qu'à un seul. */
+    otherAnime: string[];
+}
+
+/** Paramètres de l'adresse des résultats. « missed » et « other » expliquent au visiteur ce qui a été laissé de côté. */
+export function searchQuery(param: string, { tags, missed, otherAnime }: Understood, keep: Record<string, string> = {}): string {
+    const params = new URLSearchParams(keep);
+    if (tags.length) params.set(param, tags.join(' '));
+    if (missed) params.set('missed', missed.slice(0, 80));
+    if (otherAnime.length) params.set('other', otherAnime.slice(0, 3).join(' '));
+    return params.toString();
+}
+
+/** Plus long nom d'étiquette, en mots : au-delà, inutile de chercher. */
+const MAX_WORDS = 12;
+/** Au milieu d'une phrase, un mot seul doit désigner une étiquette courante : « time » n'est pas un animateur. */
+const COMMON = 20;
+
+/**
+ * Découpe ce que le visiteur a tapé en étiquettes connues :
+ * « yutaka nakamura attack on titan » → yutaka_nakamura, shingeki_no_kyojin_series.
+ */
+export function understand(index: TagIndex, text: string): Understood {
+    const typed = toTag(text).replace(/^-+/, '');
+    const whole = index.byName.get(typed) ?? index.byKey.get(nameKey(text));
+    if (whole) return { tags: [whole[0]], missed: '', otherAnime: [] };
+
+    const words = nameKey(text).split(' ').filter(Boolean);
+    const found: Entry[] = [];
+    const missed: string[] = [];
+    for (let i = 0; i < words.length;) {
+        let size = Math.min(MAX_WORDS, words.length - i);
+        let match: Entry | undefined;
+        for (; size > 0; size--) {
+            const entry = index.byKey.get(words.slice(i, i + size).join(' '));
+            if (entry && (size > 1 || entry[1] === 't' || (entry[2] >= COMMON && words[i]!.length > 2))) { match = entry; break; }
+        }
+        if (match) found.push(match);
+        else missed.push(words[i]!);
+        i += match ? size : 1;
+    }
+    // Rien de reconnu : on cherche le texte tel quel, la page dira qu'il n'y a rien.
+    if (!found.length) return { tags: typed ? [typed] : [], missed: '', otherAnime: [] };
+    const names = (kind: (k: TagKind) => boolean) => [...new Set(found.filter(entry => kind(entry[1])).map(entry => entry[0]))];
+    const [anime, ...otherAnime] = names(kind => kind === 's');
+    const tags = [...new Set(found.map(entry => entry[0]))].filter(tag => tag === anime || !otherAnime.includes(tag));
+    return { tags, missed: missed.join(' '), otherAnime };
 }
