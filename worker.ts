@@ -5,6 +5,7 @@
  */
 // @ts-expect-error : fichier créé par « opennextjs-cloudflare build », sans types.
 import next from './.open-next/worker.js';
+import { parseAndValidateFlightRouterState } from 'next/dist/server/app-render/parse-and-validate-flight-router-state';
 import { errorNote } from './lib/error-note';
 import { frameKey, frameResponse, frameStoreKey, frameTime, type FrameStore } from './lib/frame-key';
 import { accountResponse } from './server/accounts';
@@ -27,6 +28,8 @@ const KEEP_SECONDS = 86_400;
 const REFRESH_LOCK_SECONDS = 60;
 const FRESH_UNTIL = 'X-Fresh-Until';
 const REFRESH = 'X-Sakugaa-Refresh';
+/** Position du visiteur dans le site, envoyée par Next pendant la navigation. */
+const ROUTER_STATE = 'next-router-state-tree';
 const PAGE_CACHE_CONTROL = 'private, no-cache, no-store, max-age=0, must-revalidate';
 
 const ADMIN_PAGE = '/admin';
@@ -34,7 +37,7 @@ const FRAME = /^\/api\/frame\/([a-f0-9]{32}\.mp4)$/i;
 /** Robots qui cherchent des failles WordPress ou des fichiers secrets. */
 const SCANNER = /\/(wp-|wordpress|xmlrpc|\.env|\.git)|\.php$/i;
 /** Next répond différemment selon ces en-têtes : ils font partie de la clé. */
-const VARY = ['rsc', 'next-router-state-tree', 'next-router-prefetch', 'next-router-segment-prefetch', 'next-url'];
+const VARY = ['rsc', ROUTER_STATE, 'next-router-prefetch', 'next-router-segment-prefetch', 'next-url'];
 /** Traces d'une erreur survenue en cours de page : cette réponse ne doit pas être gardée. */
 const BROKEN = /\$RX\(|data-dgst=|:E\{"digest"/;
 
@@ -88,6 +91,23 @@ async function refreshPage(key: string, request: Request, env: Env) {
     await response.arrayBuffer();
 }
 
+/**
+ * Next répond 500 quand l'en-tête de position est abîmé. Sans lui, il envoie simplement la page entière.
+ * Retiré avant Next, et pas après l'erreur : Next redirige selon ces en-têtes, et tournerait en rond.
+ */
+function withValidState(request: Request): Request {
+    const state = request.headers.get(ROUTER_STATE);
+    if (state === null) return request;
+    try {
+        parseAndValidateFlightRouterState(state);
+        return request;
+    } catch {
+        const headers = new Headers(request.headers);
+        headers.delete(ROUTER_STATE);
+        return new Request(request, { headers });
+    }
+}
+
 async function servePage(request: Request, url: URL, version: string, env: Env, ctx: Context): Promise<Response> {
     const key = await pageKey(request, url, version);
     const hit = request.headers.has(REFRESH) && isInternal(request) ? undefined : await pageCache().match(key);
@@ -123,7 +143,7 @@ async function handle(request: Request, url: URL, env: Env, ctx: Context): Promi
     if (file) return (await cachedFrame(url, file, env, ctx)) ?? next.fetch(request, env, ctx);
 
     const isPage = !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/_next/') && !url.pathname.startsWith('/cdn-cgi/');
-    return isPage && env.VERSION?.id ? servePage(request, url, env.VERSION.id, env, ctx) : next.fetch(request, env, ctx);
+    return isPage && env.VERSION?.id ? servePage(withValidState(request), url, env.VERSION.id, env, ctx) : next.fetch(request, env, ctx);
 }
 
 const worker = {

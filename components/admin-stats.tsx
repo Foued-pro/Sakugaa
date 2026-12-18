@@ -41,6 +41,8 @@ const REASONS: [RegExp, string][] = [
     [/no usable frame/i, 'Aucune image obtenue, raison précise pas encore notée à ce moment-là.'],
     [/video unreadable/i, 'Sakugabooru n\'a pas donné la vidéo.'],
     [/video too heavy/i, 'Vidéo trop lourde à lire pour en tirer une image.'],
+    [/invalid input media/i, 'Cloudflare n\'a pas réussi à lire le début de cette vidéo.'],
+    [/router state header/i, 'Navigation envoyée avec une information abîmée : peut-être un robot qui imite un navigateur.'],
     [/extraction refused/i, 'Cloudflare n\'a pas réussi à lire cette vidéo.'],
     [/moment not found/i, 'Instant demandé introuvable dans la vidéo.'],
     [/aborted|timed? ?out/i, 'Sakugabooru a mis trop de temps à répondre (plus de 8 secondes).'],
