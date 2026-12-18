@@ -21,6 +21,7 @@
  *
  * Le déroulé des visites est à part, dans la base (voir visits.ts).
  */
+import { rising, searched, watched, type Rising, type Searched, type ViewRow, type Watched } from './audience';
 import { rateLimitKey } from '../lib/rate-limit';
 import { allowed, isReady, type AccountEnv } from './env';
 import { currentUser } from './session';
@@ -141,7 +142,9 @@ async function visitor(env: AnalyticsEnv, request: Request): Promise<string> {
     return [...new Uint8Array(mac, 0, 8)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-const EVENTS = new Set(['compare', 'empty', 'favorite', 'share', 'download', 'error', 'search']);
+const EVENTS = new Set(['compare', 'empty', 'favorite', 'share', 'download', 'error', 'search', 'comparable', 'slider']);
+/** Comptés, mais pas montrés dans le déroulé des visites. */
+const QUIET = new Set(['comparable']);
 /** Au-delà, la page est sans doute restée ouverte sans personne devant. */
 const MAX_SECONDS = 1_800;
 const SEARCH_PARAMS = ['search', 'tags'];
@@ -183,7 +186,7 @@ export async function recordHit(request: Request, env: AnalyticsEnv): Promise<Re
         blobs: [event ?? 'view', path, event ? detail : searchOf(address), country(request), botLabel(request), person, source, title, ...(event ? [] : [city(request), deviceOf(request)])],
         doubles: [0],
     });
-    await saveStep(env, request, { visitor: person, kind: event ?? 'view', path, detail: event ? detail : searchOf(address), title, seconds: 0, source });
+    if (!event || !QUIET.has(event)) await saveStep(env, request, { visitor: person, kind: event ?? 'view', path, detail: event ? detail : searchOf(address), title, seconds: 0, source });
     return done;
 }
 
@@ -289,8 +292,13 @@ export interface Stats {
     visits: VisitStats | null;
     totals: { visitors: number; views: number; humanRequests: number; botRequests: number; humanErrors: number; botErrors: number; searches: number; compares: number; emptySearches: number; contacts: number; accounts: number; comments: number; favorites: number; totalAccounts: number };
     daily: { day: string; visitors: number; views: number; humans: number; bots: number; humanErrors: number; botErrors: number; cut: number; accounts: number; comments: number; favorites: number }[];
-    pages: { path: string; title: string; views: number }[];
-    searches: { query: string; count: number }[];
+    pages: (Omit<Watched, 'people'> & { people?: number })[];
+    /** Scènes les plus vues, recherches et ce qui monte ; absents des anciens résumés. */
+    clips?: Watched[];
+    rising?: Rising[] | null;
+    /** Comparateur : ouvert par un lien (accueil, Updates) ou depuis un clip, pages où il est proposé, image de l'accueil glissée. */
+    comparisons?: { link: number; clip: number; offered: number; slider: number };
+    searches: (Omit<Searched, 'people'> & { people?: number })[];
     empty: { query: string; count: number }[];
     /** Texte tapé et étiquettes trouvées ; absent des anciens résumés. */
     typed?: { query: string; count: number }[];
@@ -307,6 +315,10 @@ export interface Stats {
     members: { name: string | null; createdAt: number }[];
     outcomes: { status: string; requests: number; recent: number }[] | null;
 }
+
+/** Au-delà, les pages vues par une seule personne sont laissées de côté. */
+const MAX_VIEWS = 30_000;
+const MAX_LIST = 300;
 
 /** Un seul jour demandé : les 24 dernières heures, heure par heure. */
 export async function collectStats(env: AnalyticsEnv, days: number): Promise<Stats> {
@@ -327,14 +339,15 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         [], problems, table,
     );
 
-    const [requests, visitors, pages, searches, events, empty, typed, referrers, countries, cities, devices, errors, notes, users, comments, favorites, totalAccounts, cloud, members, visits] = await Promise.all([
+    const [requests, visitors, views, earlier, origins, events, empty, typed, referrers, countries, cities, devices, errors, notes, users, comments, favorites, totalAccounts, cloud, members, visits] = await Promise.all([
         q('requêtes', `SELECT ${day} AS day, blob5 AS bot, double1 >= 500 AS failed, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND ${period} GROUP BY day, bot, failed`),
         q('visiteurs', `SELECT ${day} AS day, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY day, visitor LIMIT 50000`),
-        q('pages', `SELECT blob2 AS path, blob8 AS title, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY path, title ORDER BY n DESC LIMIT 15`),
-        q('recherches', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob3 != '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 200`),
+        q('pages', `SELECT blob2 AS path, blob8 AS title, blob3 AS query, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY path, title, query, visitor ORDER BY n DESC LIMIT ${MAX_VIEWS}`),
+        q('période précédente', `SELECT blob2 AS path, blob3 AS query, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND timestamp >= toDateTime(${since - (nowSeconds - since)}) AND timestamp < toDateTime(${since}) GROUP BY path, query, visitor ORDER BY n DESC LIMIT ${MAX_VIEWS}`),
+        q('comparaisons', `SELECT blob3 AS origin, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'compare' AND blob5 = '' AND ${period} GROUP BY origin`),
         q('événements', `SELECT blob1 AS name, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob5 = '' AND ${period} GROUP BY name`),
-        q('sans résultat', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'empty' AND blob5 = '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 15`),
-        q('textes tapés', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'search' AND blob5 = '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 40`),
+        q('sans résultat', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'empty' AND blob5 = '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 300`),
+        q('textes tapés', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'search' AND blob5 = '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 300`),
         q('provenances', `SELECT blob7 AS host, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob7 != '' AND ${period} GROUP BY host ORDER BY n DESC LIMIT 10`),
         q('pays', `SELECT blob4 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY country ORDER BY n DESC LIMIT 10`),
         q('villes', `SELECT blob9 AS city, blob4 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob9 != '' AND ${period} GROUP BY city, country ORDER BY n DESC LIMIT 10`),
@@ -407,6 +420,8 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         if (entry && CUT.has(row.status)) entry.cut += row.requests;
     }
 
+    const seen = (list: Row[]): ViewRow[] => list.map(row => ({ path: String(row.path), title: String(row.title ?? ''), query: String(row.query), visitor: String(row.visitor), n: n(row.n) }));
+    const viewed = seen(views);
     const event = (name: string) => n(events.find(row => row.name === name)?.n);
     const rows = [...daily.values()];
     const sum = (field: keyof Stats['daily'][number]) => rows.reduce((total, row) => total + (row[field] as number), 0);
@@ -420,12 +435,18 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         totals: {
             visitors: people.size, views: sum('views'), humanRequests: sum('humans'), botRequests: sum('bots'),
             humanErrors: sum('humanErrors'), botErrors: sum('botErrors'),
-            searches: searches.reduce((total, row) => total + n(row.n), 0), compares: event('compare'), emptySearches: event('empty'), contacts: event('contact'),
+            searches: viewed.reduce((total, row) => total + (row.query ? row.n : 0), 0), compares: event('compare'), emptySearches: event('empty'), contacts: event('contact'),
             accounts: sum('accounts'), comments: sum('comments'), favorites: sum('favorites'), totalAccounts,
         },
         daily: rows,
-        pages: pages.map(row => ({ path: String(row.path), title: String(row.title), views: n(row.n) })),
-        searches: searches.slice(0, 15).map(row => ({ query: String(row.query), count: n(row.n) })),
+        pages: watched(viewed, 15),
+        clips: watched(viewed, 100, '/clips/'),
+        rising: rising(viewed, seen(earlier), 15),
+        comparisons: {
+            link: n(origins.find(row => row.origin === 'link')?.n), clip: origins.reduce((total, row) => total + (row.origin === 'link' ? 0 : n(row.n)), 0),
+            offered: event('comparable'), slider: event('slider'),
+        },
+        searches: searched(viewed, MAX_LIST),
         empty: empty.map(row => ({ query: String(row.query), count: n(row.n) })),
         typed: typed.map(row => ({ query: String(row.query), count: n(row.n) })),
         referrers: referrers.map(row => ({ host: String(row.host), count: n(row.n) })),
@@ -471,6 +492,8 @@ export async function saveSnapshot(env: AnalyticsEnv): Promise<void> {
     ]);
     // Le déroulé des visites n'est gardé que 30 jours : seuls ses totaux vont dans le résumé.
     if (day?.visits) day.visits.recent = [];
+    // Une copie par heure : seulement le haut des listes.
+    if (day) Object.assign(day, { searches: day.searches.slice(0, 60), empty: day.empty.slice(0, 60), typed: day.typed?.slice(0, 100), clips: day.clips?.slice(0, 30) });
     const quarter = { version: env.VERSION?.id ?? '', deployedAt: env.VERSION?.timestamp ?? '', requests, incidents, callers: who, cloudflareLastHour: cloud, problems };
     await prepareTables(env.DB);
     const now = Math.floor(Date.now() / 1000);

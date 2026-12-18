@@ -58,7 +58,10 @@ if (hour?.day) {
     console.log(JSON.stringify(stats.totals));
     if (stats.visits) console.log('Visites :', JSON.stringify({ ...stats.visits, recent: undefined }));
     console.log('Cloudflare :', JSON.stringify(stats.outcomes));
-    console.log('Recherches :', stats.searches.map(row => `${row.query} (${row.count})`).join(', '));
+    console.log('Scènes :', (stats.clips ?? []).map(row => `${row.path} ${row.title} (${row.people} pers., ${row.views} vues)`).join(' ; ') || 'rien');
+    console.log('Tendances :', stats.rising?.map(row => `${row.name} (${row.people}, avant ${row.before})`).join(', ') || 'rien');
+    console.log('Comparateur :', JSON.stringify(stats.comparisons));
+    console.log('Recherches :', stats.searches.map(row => `${row.query} (${row.people ?? '?'} pers., ${row.count} pages)`).join(', '));
     console.log('Textes tapés :', (stats.typed ?? []).map(row => `${row.query} (${row.count})`).join(', ') || 'aucun');
     console.log('Sans résultat :', stats.empty.map(row => `${row.query} (${row.count})`).join(', '));
     console.log('Provenances :', stats.referrers.map(row => `${row.host} (${row.count})`).join(', '));

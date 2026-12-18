@@ -56,18 +56,20 @@ export function ClipVersions({ versions, currentId }: { versions: ClipVersion[];
     const [comparing, setComparing] = useState(false);
 
     useEffect(() => {
-        const open = () => {
+        const open = (from: 'clip' | 'link') => {
             document.querySelectorAll('video').forEach(video => video.pause());
             setComparing(true);
             dialogRef.current?.showModal();
-            track('compare');
+            track('compare', from);
         };
-        window.addEventListener(OPEN_COMPARE, open);
+        const onButton = () => open('clip');
+        window.addEventListener(OPEN_COMPARE, onButton);
+        track('comparable');
         // Lien direct vers la comparaison, depuis l'accueil.
-        const request = new URLSearchParams(window.location.search).has('compare') ? requestAnimationFrame(open) : 0;
+        const request = new URLSearchParams(window.location.search).has('compare') ? requestAnimationFrame(() => open('link')) : 0;
         return () => {
             cancelAnimationFrame(request);
-            window.removeEventListener(OPEN_COMPARE, open);
+            window.removeEventListener(OPEN_COMPARE, onButton);
         };
     }, []);
 

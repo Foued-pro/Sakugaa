@@ -168,23 +168,28 @@ function Tile({ label, value, note, tone }: { label: string; value: number; note
     );
 }
 
-function Ranking({ title, rows, empty }: { title: string; rows: { label: React.ReactNode; value: number; key: string }[]; empty: string }) {
+const SHORT_LIST = 15;
+const people = (count: number) => `${fmt(count)} ${count > 1 ? 'personnes' : 'personne'}`;
+
+function Ranking({ title, rows, empty }: { title: string; rows: { label: React.ReactNode; value: number; key: string; text?: string }[]; empty: string }) {
+    const [all, setAll] = useState(false);
     const max = Math.max(1, ...rows.map(row => row.value));
     return (
         <section className={card}>
             <h3 className="text-sm font-bold text-foreground">{title}</h3>
             {rows.length === 0 && <p className="mt-3 text-sm text-muted-foreground">{empty}</p>}
             <ol className="mt-3 space-y-2 empty:hidden">
-                {rows.map(row => (
+                {rows.slice(0, all ? undefined : SHORT_LIST).map(row => (
                     <li key={row.key} className="relative overflow-hidden rounded-lg px-3 py-1.5 text-sm">
                         <span className="absolute inset-y-0 left-0 bg-white/[0.05]" style={{ width: `${(row.value / max) * 100}%` }} aria-hidden="true" />
                         <span className="relative flex justify-between gap-3">
                             <span className="min-w-0 truncate text-foreground">{row.label}</span>
-                            <span className="shrink-0 tabular-nums text-muted-foreground">{fmt(row.value)}</span>
+                            <span className="shrink-0 tabular-nums text-muted-foreground">{row.text ?? fmt(row.value)}</span>
                         </span>
                     </li>
                 ))}
             </ol>
+            {!all && rows.length > SHORT_LIST && <button type="button" onClick={() => setAll(true)} className="btn-smooth mt-3 rounded-full border border-border px-4 py-1.5 text-sm text-muted-foreground hover:text-foreground">Voir les {rows.length}</button>}
         </section>
     );
 }
@@ -388,10 +393,21 @@ export function AdminStats() {
                     </div>
 
                     <div className="grid lg:grid-cols-2 gap-4">
+                        <Ranking title="Scènes les plus vues" empty="Pas encore de données."
+                            rows={(stats.clips ?? []).map(row => ({ key: row.path, label: <Link href={row.path} className="hover:underline">{row.title || row.path}</Link>, value: row.people, text: `${people(row.people)}, ${fmt(row.views)} ${row.views > 1 ? 'vues' : 'vue'}` }))} />
+                        <Ranking title="Tendances : ce qui attire plus de monde que la période d'avant" empty={stats.rising ? 'Rien ne monte pour l\'instant.' : 'Pas encore de période d\'avant pour comparer.'}
+                            rows={(stats.rising ?? []).map(row => ({ key: row.name, label: row.name.replace(/_/g, ' '), value: row.people - row.before, text: `${people(row.people)}, ${fmt(row.before)} avant` }))} />
+                        <Ranking title="Comparateur dessin / final" empty=""
+                            rows={stats.comparisons ? [
+                                { key: 'slider', label: 'Image glissée sur l\'accueil', value: stats.comparisons.slider },
+                                { key: 'link', label: 'Ouvert depuis l\'accueil ou Updates', value: stats.comparisons.link },
+                                { key: 'clip', label: 'Ouvert depuis la page d\'un clip', value: stats.comparisons.clip },
+                                { key: 'offered', label: 'Pages de clip vues où il est proposé', value: stats.comparisons.offered },
+                            ] : []} />
                         <Ranking title="Pages les plus vues" empty="Pas encore de données."
-                            rows={stats.pages.map(row => ({ key: row.path + row.title, label: <Link href={row.path} className="hover:underline">{row.title || row.path}</Link>, value: row.views }))} />
-                        <Ranking title="Recherches" empty="Pas encore de recherche."
-                            rows={stats.searches.map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
+                            rows={stats.pages.map(row => ({ key: row.path + row.title, label: <Link href={row.path} className="hover:underline">{row.title || row.path}</Link>, value: row.people ?? row.views, ...(row.people && { text: `${people(row.people)}, ${fmt(row.views)} ${row.views > 1 ? 'vues' : 'vue'}` }) }))} />
+                        <Ranking title="Toutes les recherches" empty="Pas encore de recherche."
+                            rows={stats.searches.map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.people ?? row.count, ...(row.people && { text: `${people(row.people)}, ${fmt(row.count)} pages` }) }))} />
                         <Ranking title="Ce que les gens tapent, et où ça mène" empty="Pas encore de texte noté."
                             rows={(stats.typed ?? []).map(row => ({ key: row.query, label: row.query.replace(/_/g, ' '), value: row.count }))} />
                         <Ranking title="Recherches sans résultat" empty="Aucune."

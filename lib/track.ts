@@ -1,6 +1,6 @@
 let arrived = false;
 
-export type TrackedAction = 'compare' | 'empty' | 'favorite' | 'share' | 'download' | 'error' | 'search';
+export type TrackedAction = 'compare' | 'empty' | 'favorite' | 'share' | 'download' | 'error' | 'search' | 'comparable' | 'slider';
 
 /**
  * Signal envoyé au site par les vrais navigateurs (voir server/analytics.ts) :

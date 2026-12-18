@@ -6,7 +6,7 @@ import type { Step, Visit, VisitStats } from "@/server/visits";
 const card = "rounded-2xl border border-border bg-card p-5 md:p-6";
 const moment = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const DEVICES: Record<string, string> = { mobile: 'mobile', tablet: 'tablette', desktop: 'ordinateur' };
-const ACTIONS: Record<string, string> = { compare: 'Comparaison ouverte', favorite: 'Ajout aux favoris', share: 'Partage', download: 'Téléchargement', empty: 'Recherche sans résultat', error: 'Erreur affichée' };
+const ACTIONS: Record<string, string> = { compare: 'Comparaison ouverte', favorite: 'Ajout aux favoris', share: 'Partage', download: 'Téléchargement', empty: 'Recherche sans résultat', error: 'Erreur affichée', slider: 'Image dessin / final glissée sur l\'accueil' };
 const VERDICTS: Record<Visit['verdict'], { label: string; style: string }> = {
     interested: { label: 'Intéressée', style: 'text-emerald-300 border-emerald-400/30 bg-emerald-500/10' },
     short: { label: 'Courte', style: 'text-foreground border-border bg-surface-muted' },
