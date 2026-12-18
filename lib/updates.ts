@@ -14,6 +14,11 @@ export const UPDATES: { date: string; items: Update[] }[] = [
         date: '2026-12-18',
         items: [
             {
+                title: 'A smarter search',
+                text: 'Type the name you know, in English, Japanese or short, like AoT or DanMachi. One important word is often enough, and typos are fine. Anime with very long titles now show a shorter name too.',
+                link: { href: '/animations?search=seishun_buta_yarou_wa_bunny_girl_senpai_no_yume_wo_minai_series', label: 'See Bunny Girl Senpai' },
+            },
+            {
                 title: 'Spot the clips you can compare',
                 text: 'Clips with a drawing version now have a Compare label on their card, so you can see them before opening.',
             },
@@ -21,15 +26,6 @@ export const UPDATES: { date: string; items: Update[] }[] = [
                 title: 'Pick a season or a movie',
                 text: 'Many anime now have buttons to see only one season or one movie. You can also type it in the search, like “attack on titan s2”, and the seasons show up in the suggestions as you type.',
                 link: { href: '/anime/my-hero-academia-series', label: 'Try it with My Hero Academia' },
-            },
-            {
-                title: 'Typos are fine',
-                text: 'If you misspell a name, the search finds what you meant and tells you what it is showing. It also knows more short names, like JJK or MHA, and the name of an anime brings up the whole series, movies included.',
-            },
-            {
-                title: 'Search understands more names',
-                text: 'Attack on Titan, AoT or 进击的巨人 all lead to Shingeki no Kyojin. You can also type an animator and an anime together.',
-                link: { href: '/animations?search=hiroyuki_yamashita+naruto', label: 'Try Hiroyuki Yamashita + Naruto' },
             },
             {
                 title: 'A page for every anime',
