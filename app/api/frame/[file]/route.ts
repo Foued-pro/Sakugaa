@@ -57,7 +57,8 @@ async function extractOnce(media: Media, video: Uint8Array<ArrayBuffer>, time: s
         .transform({ width: WIDTH, fit: 'scale-down' })
         .output({ mode: 'frame', time, format: 'jpg' })
         .response();
-    return image.ok ? image.arrayBuffer() : null;
+    if (!image.ok) throw new Error(`extraction refused (HTTP ${image.status})`);
+    return image.arrayBuffer();
 }
 
 /** Première image, ou celle d'une seconde plus tard si le clip s'ouvre sur un écran vide. */
@@ -67,15 +68,16 @@ async function extract(media: Media, video: Uint8Array<ArrayBuffer>, env: Budget
     const later = await extractAt(media, video, '1s', env).catch(() => null);
     const best = later && later.byteLength > first.byteLength ? later : first;
     // Toujours vide : la miniature de Sakugabooru sera plus parlante.
-    return best.byteLength >= BLANK_BYTES / 3 ? best : null;
+    if (best.byteLength < BLANK_BYTES / 3) throw new Error('blank image');
+    return best;
 }
 
-async function readRange(url: string, range: string, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
+async function readRange(url: string, range: string, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
     const response = await fetchWithTimeout(url, { headers: { ...HEADERS, Range: `bytes=${range}` } });
     // Sans réponse partielle, on recevrait la vidéo entière.
     if (response.status !== 206 || Number(response.headers.get('content-length')) > maxBytes) {
         await response.body?.cancel();
-        return null;
+        throw new Error(response.status === 206 ? 'video too heavy' : `video unreadable (HTTP ${response.status})`);
     }
     return new Uint8Array(await response.arrayBuffer());
 }
@@ -83,11 +85,10 @@ async function readRange(url: string, range: string, maxBytes: number): Promise<
 /** Début du fichier, recollé à son index quand celui-ci se trouve à la fin. */
 async function readHead(url: string): Promise<Uint8Array<ArrayBuffer> | null> {
     const head = await readRange(url, `0-${HEAD_BYTES - 1}`, HEAD_BYTES);
-    if (!head) return null;
     const split = findTrailingIndex(head);
     if (!split || split.end <= head.byteLength) return head;
     const index = await readRange(url, `${split.end}-`, MAX_INDEX_BYTES);
-    return index && joinHeadAndIndex(head, index, split);
+    return joinHeadAndIndex(head, index, split);
 }
 
 /** Lit environ 1 Mo, quelle que soit la taille de la vidéo. */
@@ -99,9 +100,9 @@ async function firstFrame(media: Media, url: string, env: BudgetEnv): Promise<Ar
 async function frameAt(media: Media, url: string, time: number, env: BudgetEnv): Promise<ArrayBuffer | null> {
     const head = await readHead(url);
     const window = head && findWindow(head, time);
-    if (!window || window.end - window.start > MAX_WINDOW_BYTES) return null;
+    if (!window || window.end - window.start > MAX_WINDOW_BYTES) throw new Error('moment not found');
     const samples = await readRange(url, `${window.start}-${window.end - 1}`, MAX_WINDOW_BYTES);
-    return samples && extractAt(media, window.build(samples), `${window.time.toFixed(3)}s`, env);
+    return extractAt(media, window.build(samples), `${window.time.toFixed(3)}s`, env);
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ file: string }> }) {

@@ -73,12 +73,12 @@ export function requestKind(request: Request, url: URL): RequestKind {
     return 'page';
 }
 
-/** Une requête vue par le Worker. Les miniatures sont regroupées : leur nom n'apprend rien. */
+/** Une requête vue par le Worker. Les miniatures sont regroupées, sauf en cas d'incident : on garde alors laquelle. */
 export async function logRequest(env: AnalyticsEnv, request: Request, url: URL, status: number, note = ''): Promise<void> {
     // Une erreur reste une erreur, même vue par l'admin.
     if (status < 500 && !note && await isAdmin(request, env)) return;
     const kind = requestKind(request, url);
-    const path = kind === 'frame' ? '/api/frame/*' : cut(url.pathname, 200);
+    const path = kind === 'frame' && !note ? '/api/frame/*' : cut(url.pathname, 200);
     env.ANALYTICS?.writeDataPoint({
         indexes: ['req'],
         blobs: [kind, path, cut(note, 200), country(request), botLabel(request)],
@@ -229,7 +229,10 @@ export interface Stats {
     bots: { name: string; count: number }[];
     /** « last » : quart d'heure de la dernière fois, en ISO. */
     errors: { status: number; kind: string; path: string; note: string; humans: number; bots: number; last: string }[];
-    notes: { note: string; humans: number; bots: number; last: string }[];
+    /** « path » : le cas le plus récent. */
+    notes: { note: string; humans: number; bots: number; last: string; path: string }[];
+    /** Derniers comptes créés : le pseudo est public, la base ne contient ni nom réel ni e-mail. */
+    members: { name: string | null; createdAt: number }[];
     outcomes: { status: string; requests: number }[] | null;
 }
 
@@ -251,7 +254,7 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         [], problems, table,
     );
 
-    const [requests, visitors, pages, searches, events, empty, referrers, countries, errors, notes, users, comments, favorites, totalAccounts, cloud] = await Promise.all([
+    const [requests, visitors, pages, searches, events, empty, referrers, countries, errors, notes, users, comments, favorites, totalAccounts, cloud, members] = await Promise.all([
         q('requêtes', `SELECT ${day} AS day, blob5 AS bot, double1 >= 500 AS failed, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND ${period} GROUP BY day, bot, failed`),
         q('visiteurs', `SELECT ${day} AS day, blob6 AS visitor, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY day, visitor LIMIT 50000`),
         q('pages', `SELECT blob2 AS path, blob8 AS title, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY path, title ORDER BY n DESC LIMIT 15`),
@@ -261,12 +264,13 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         q('provenances', `SELECT blob7 AS host, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob7 != '' AND ${period} GROUP BY host ORDER BY n DESC LIMIT 10`),
         q('pays', `SELECT blob4 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY country ORDER BY n DESC LIMIT 10`),
         q('erreurs', `SELECT double1 AS status, blob1 AS kind, blob2 AS path, blob3 AS note, blob5 AS bot, ${quarter} AS slot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND double1 >= 500 AND ${period} GROUP BY status, kind, path, note, bot, slot ORDER BY slot DESC LIMIT 2000`),
-        q('notes', `SELECT blob3 AS note, blob5 AS bot, ${quarter} AS slot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND blob3 != '' AND double1 < 500 AND ${period} GROUP BY note, bot, slot ORDER BY slot DESC LIMIT 5000`),
+        q('notes', `SELECT blob3 AS note, blob2 AS path, blob5 AS bot, ${quarter} AS slot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND blob3 != '' AND double1 < 500 AND ${period} GROUP BY note, path, bot, slot ORDER BY slot DESC LIMIT 5000`),
         perDay('users', 'created_at'),
         perDay('comments', 'created_at'),
         perDay('favorites', 'added_at'),
         settle(db.prepare('SELECT count(*) AS n FROM users').first<{ n: number }>().then(row => row?.n ?? 0), 0, problems, 'comptes'),
         configured ? settle(outcomes(env, new Date(since * 1000), hourly ? 'datetimeHour' : 'date'), null, problems, 'Cloudflare') : Promise.resolve(null),
+        settle(db.prepare('SELECT name, created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 20').all<Stats['members'][number]>().then(r => r.results), [], problems, 'pseudos'),
     ]);
 
     const list = slotsBack(hourly ? 24 : days, hourly);
@@ -308,8 +312,9 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
     }
     const noteMap = new Map<string, Stats['notes'][number]>();
     for (const row of notes) {
-        const entry = noteMap.get(String(row.note)) ?? { note: String(row.note), humans: 0, bots: 0, last: '' };
+        const entry = noteMap.get(String(row.note)) ?? { note: String(row.note), humans: 0, bots: 0, last: '', path: '' };
         entry[row.bot ? 'bots' : 'humans'] += n(row.n);
+        if (isoOf(row.slot) >= entry.last) entry.path = String(row.path);
         entry.last = later(entry.last, isoOf(row.slot));
         noteMap.set(entry.note, entry);
     }
@@ -343,6 +348,7 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         bots: [...bots].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 15),
         errors: [...grouped.values()].sort((a, b) => b.humans - a.humans || b.bots - a.bots).slice(0, 30),
         notes: [...noteMap.values()].sort((a, b) => b.humans + b.bots - a.humans - a.bots).slice(0, 15),
+        members,
         outcomes: cloud ? [...cloudTotals].map(([status, requests]) => ({ status, requests })).sort((a, b) => b.requests - a.requests) : null,
     };
 }

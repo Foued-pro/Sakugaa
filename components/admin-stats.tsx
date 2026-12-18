@@ -33,6 +33,31 @@ const OUTCOMES: Record<string, { label: string; normal: boolean }> = {
     loadShed: { label: 'Refusées : Cloudflare surchargé', normal: false },
 };
 
+/** Ce que veut dire une raison technique, du plus précis au plus général. */
+const REASONS: [RegExp, string][] = [
+    [/too many requests/i, 'Trop d\'images à fabriquer en même temps : Cloudflare en a refusé. Refait à la visite suivante.'],
+    [/daily limit/i, 'Plafond d\'images du jour atteint (réglage FRAME_DAILY_LIMIT).'],
+    [/blank image/i, 'La vidéo commence par un écran noir ou uni : aucune image utile.'],
+    [/no usable frame/i, 'Aucune image obtenue, raison précise pas encore notée à ce moment-là.'],
+    [/video unreadable/i, 'Sakugabooru n\'a pas donné la vidéo.'],
+    [/video too heavy/i, 'Vidéo trop lourde à lire pour en tirer une image.'],
+    [/extraction refused/i, 'Cloudflare n\'a pas réussi à lire cette vidéo.'],
+    [/moment not found/i, 'Instant demandé introuvable dans la vidéo.'],
+    [/aborted|timed? ?out/i, 'Sakugabooru a mis trop de temps à répondre (plus de 8 secondes).'],
+    [/Sakugabooru .*HTTP 429/i, 'Sakugabooru nous limite : trop de demandes.'],
+    [/Sakugabooru .*HTTP/i, 'Sakugabooru a répondu par une erreur, même après plusieurs essais.'],
+    [/JSON/i, 'Réponse de Sakugabooru illisible ou coupée.'],
+];
+const explain = (note: string) => REASONS.find(([pattern]) => pattern.test(note))?.[1] ?? (note || 'Raison inconnue.');
+/** Mise en ligne qui a commencé à noter la raison des erreurs. */
+const REASONS_SINCE = '2026-12-18T08:45:00Z';
+
+/** Vidéo d'origine d'une miniature en échec. */
+const videoOf = (path: string) => {
+    const file = path.match(/^\/api\/frame\/([a-f0-9]{32}\.mp4)$/i)?.[1];
+    return file && `https://www.sakugabooru.com/data/${file}`;
+};
+
 interface Series { key: 'visitors' | 'views' | 'humans' | 'bots' | 'humanErrors' | 'botErrors' | 'cut' | 'accounts' | 'comments' | 'favorites'; label: string; color: string }
 
 /** Colonnes par jour, empilées quand il y a deux séries, avec une bulle au survol. */
@@ -241,8 +266,25 @@ export function AdminStats() {
                                 })}
                             </ul>
                         </section>
-                        <Ranking title="Miniatures et autres incidents" empty="Rien à signaler."
-                            rows={stats.notes.map(row => ({ key: row.note, label: `${row.note} (${fmt(row.humans)} humains, dernière fois ${moment.format(new Date(row.last))})`, value: row.humans + row.bots }))} />
+                        <section className={card}>
+                            <h3 className="text-sm font-bold text-foreground">Miniatures et autres incidents</h3>
+                            <p className="mt-1 text-xs text-muted-foreground">Sans gravité : la carte garde l&apos;image de Sakugabooru.</p>
+                            {stats.notes.length === 0 && <p className="mt-3 text-sm text-muted-foreground">Rien à signaler.</p>}
+                            <ul className="mt-3 space-y-4 text-sm empty:hidden">
+                                {stats.notes.map(row => (
+                                    <li key={row.note}>
+                                        <p className="flex justify-between gap-3">
+                                            <span className="text-foreground">{explain(row.note)}</span>
+                                            <span className="shrink-0 tabular-nums text-muted-foreground">{fmt(row.humans + row.bots)}</span>
+                                        </p>
+                                        <p className="mt-0.5 text-xs text-muted-foreground break-words">
+                                            {fmt(row.humans)} humains · dernière fois {moment.format(new Date(row.last))} · <code>{row.note}</code>
+                                            {videoOf(row.path) && <> · <a href={videoOf(row.path)} target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">voir la vidéo</a></>}
+                                        </p>
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
                     </div>
 
                     <section className={card}>
@@ -259,7 +301,10 @@ export function AdminStats() {
                                             <tr key={`${row.status}${row.path}${row.note}`} className="border-t border-border">
                                                 <td className="py-2 pr-3 tabular-nums">{row.status}</td>
                                                 <td className="py-2 pr-3 break-all">{row.path}</td>
-                                                <td className="py-2 pr-3 text-muted-foreground break-words">{row.note || '—'}</td>
+                                                <td className="py-2 pr-3 text-muted-foreground break-words">
+                                                    {row.note ? <>{explain(row.note)}{explain(row.note) !== row.note && <code className="block text-xs opacity-70">{row.note}</code>}</>
+                                                        : row.last < REASONS_SINCE ? 'Pas notée : erreur d\'avant la correction' : 'Raison inconnue.'}
+                                                </td>
                                                 <td className="py-2 pr-3 whitespace-nowrap tabular-nums text-muted-foreground">{moment.format(new Date(row.last))}</td>
                                                 <td className={`py-2 pr-3 text-right tabular-nums ${row.humans ? 'text-rose-400' : 'text-muted-foreground'}`}>{fmt(row.humans)}</td>
                                                 <td className="py-2 text-right tabular-nums text-muted-foreground">{fmt(row.bots)}</td>
@@ -289,6 +334,18 @@ export function AdminStats() {
                             rows={stats.referrers.map(row => ({ key: row.host, label: row.host, value: row.count }))} />
                         <Ranking title="Pays des visiteurs" empty="Pas encore de données."
                             rows={stats.countries.map(row => ({ key: row.country, label: row.country, value: row.count }))} />
+                        <section className={card}>
+                            <h3 className="text-sm font-bold text-foreground">Derniers comptes créés</h3>
+                            {stats.members.length === 0 && <p className="mt-3 text-sm text-muted-foreground">Aucun compte.</p>}
+                            <ul className="mt-3 space-y-2 text-sm empty:hidden">
+                                {stats.members.map(row => (
+                                    <li key={`${row.name}${row.createdAt}`} className="flex justify-between gap-3">
+                                        <span className={`min-w-0 truncate ${row.name ? 'text-foreground' : 'text-muted-foreground'}`}>{row.name ?? 'Pseudo pas encore choisi'}</span>
+                                        <span className="shrink-0 tabular-nums text-muted-foreground">{moment.format(new Date(row.createdAt * 1000))}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
                         <Ranking title="Robots les plus actifs" empty="Aucun robot."
                             rows={stats.bots.map(row => ({ key: row.name, label: row.name, value: row.count }))} />
                     </div>
