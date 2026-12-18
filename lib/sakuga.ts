@@ -180,7 +180,8 @@ async function resolveTag(rawSlug: string, kind: keyof typeof KINDS): Promise<{ 
     } catch {
         return null;
     }
-    if (!decoded || decoded.length > 100 || /[:/\s~]/.test(decoded) || decoded.startsWith('-')) {
+    // Deux-points et barres obliques sont permis (« re:_zero… », « fate/grand_order ») : seul un tag existant, au nom exact et du bon type, est accepté.
+    if (!decoded || decoded.length > 100 || /[\s~*]/.test(decoded) || decoded.startsWith('-')) {
         return null;
     }
 
@@ -201,10 +202,13 @@ async function resolveTag(rawSlug: string, kind: keyof typeof KINDS): Promise<{ 
 export const resolveArtist = cache((rawSlug: string) => resolveTag(rawSlug, 'artist'));
 export const resolveAnime = cache((rawSlug: string) => resolveTag(rawSlug, 'anime'));
 
+/** Anime dont Sakugabooru cache tous les clips : l'étiquette compte des clips, mais aucun n'est visible. */
+const HIDDEN_SERIES = new Set(['mob_psycho_100_series', 'mob_psycho_100_ii', 'mob_psycho_100', 'mob_psycho_100_iii']);
+
 /** Les anime qui ont le plus de clips sur Sakugabooru. */
 export async function getTopSeries(limit: number): Promise<ArtistTag[]> {
     const tags = await api<ArtistTag[]>('tag.json', { type: 3, order: 'count', limit }, 86400);
-    return tags.filter(t => t.count > 0).map(({ name, count }) => ({ name, count }));
+    return tags.filter(t => t.count > 0 && !HIDDEN_SERIES.has(t.name)).map(({ name, count }) => ({ name, count }));
 }
 
 /** Meilleurs clips d'un anime, et les animateurs qui reviennent le plus parmi ses 100 meilleurs. */
