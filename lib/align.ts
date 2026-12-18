@@ -1,9 +1,12 @@
 /**
  * Trouve l'écart de temps entre une animation et ses dessins. On compare les contours
  * des images, car ni les couleurs ni les ombres ne se ressemblent, puis on cherche le
- * décalage pour lequel toute la suite d'images correspond. Tout se passe dans le navigateur.
+ * décalage pour lequel toute la suite d'images correspond. Si un seul décalage ne suffit pas,
+ * on cale plan par plan. Tout se passe dans le navigateur.
  */
 import { decodeFrames } from '@/lib/decode-frames';
+import { alignShots, type Shot, type Table } from '@/lib/align-shots';
+import { joinPieces, type Piece } from '@/lib/pieces';
 
 const FRAME = 1001 / 24000;
 /** Une image sur deux suffit pour la recherche ; le réglage final se fait à l'image près. */
@@ -22,7 +25,9 @@ const ANGLES = 4;
 const LENGTH = ANGLES * ROWS * COLS;
 
 /** Les dessins sont parfois filmés avec la marge de la feuille : on essaie de la couper. */
-const ZOOMS = [1, 0.92, 0.85, 0.78, 0.7];
+const ZOOMS = [1, 0.92, 0.85, 0.78, 0.7, 0.63];
+/** Plus serré, un seul décalage pour toute la vidéo n'est plus assez sûr. */
+const MIN_SINGLE_ZOOM = 0.7;
 const MIN_OVERLAP = 8;
 /** Seuils mesurés sur de vrais clips : au-dessous, deux clips sans rapport peuvent se ressembler. */
 const MIN_SCORE = 6;
@@ -380,20 +385,21 @@ async function search(a: Float32Array[], b: Float32Array[], signal: AbortSignal)
     }
     const best = totals.reduce((top, item) => (item.score > top.score ? item : top));
     const second = Math.max(0.1, ...totals.filter(item => Math.abs(item.shift - best.shift) > 6).map(item => item.score));
-    return { ...best, sure: best.score >= MIN_SCORE && best.score / second >= MIN_LEAD };
+    const table: Table = { excess: scores, deviation: Math.sqrt(variance) || 1 };
+    return { ...best, sure: best.score >= MIN_SCORE && best.score / second >= MIN_LEAD, table };
 }
 
 export interface Match {
-    /** Avance de la deuxième vidéo sur la première, en secondes ; null si aucun calage n'est sûr. */
-    offset: number | null;
+    /** Calage, passage par passage ; null s'il n'est pas sûr. */
+    pieces: Piece[] | null;
     /** Les deux vidéos déjà téléchargées, à lire directement. */
     sources: [string, string];
 }
 
 export async function matchClips(srcA: string, srcB: string, signal: AbortSignal, onProgress: (progress: MatchProgress) => void): Promise<Match> {
     const { a, b } = await readBoth(srcA, srcB, signal, onProgress);
-    const offset = await findOffset(a, b, signal, onProgress).catch(() => null);
-    return { offset, sources: [a.url, b.url] };
+    const pieces = await findPieces(a, b, signal, onProgress).catch(() => null);
+    return { pieces, sources: [a.url, b.url] };
 }
 
 async function readBoth(srcA: string, srcB: string, signal: AbortSignal, onProgress: (progress: MatchProgress) => void) {
@@ -414,37 +420,51 @@ async function readBoth(srcA: string, srcB: string, signal: AbortSignal, onProgr
     return { a, b };
 }
 
-async function findOffset(a: Samples, b: Samples, signal: AbortSignal, onProgress: (progress: MatchProgress) => void): Promise<number | null> {
+async function findPieces(a: Samples, b: Samples, signal: AbortSignal, onProgress: (progress: MatchProgress) => void): Promise<Piece[] | null> {
     if (Math.min(a.images.length, b.images.length) < MIN_OVERLAP) return null;
 
     const featuresA = await describeAll(a.images, 1, signal);
     const total = a.images.length + b.images.length;
+    const tables: Table[] = [];
+    let plain: Float32Array[] = [];
     for (const [index, zoom] of ZOOMS.entries()) {
         onProgress({ percent: LOADING + READING + (index / ZOOMS.length) * (100 - LOADING - READING), read: total, total, side: 0 });
         const featuresB = await describeAll(b.images, zoom, signal);
-        const { shift, sure } = await search(featuresA, featuresB, signal);
-        if (!sure) continue;
-
-        // On a comparé une image sur deux : l'image juste avant ou juste après est peut-être meilleure.
+        if (zoom === 1) plain = featuresB;
+        const { shift, sure, table } = await search(featuresA, featuresB, signal);
+        tables.push(table);
+        if (!sure || zoom < MIN_SINGLE_ZOOM) continue;
         const first = Math.max(0, -shift);
         const last = Math.min(featuresA.length, featuresB.length - shift) - 1;
-        const picks = Math.min(24, last - first + 1);
-        const read = b.video && createReader(b.video, signal);
-        const neighbours = async (index: number): Promise<[Float32Array, Float32Array] | null> => {
-            const [before, after] = [b.between?.[index - 1], b.between?.[index]];
-            if (before && after) return [before, after];
-            const time = FRAME / 2 + index * STEP;
-            if (!read || time - FRAME < 0 || time + FRAME >= b.video!.duration) return null;
-            return [await read(time - FRAME), await read(time + FRAME)];
-        };
-        const totals = [0, 0, 0];
-        for (let k = 0; k < picks; k++) {
-            const i = first + Math.round(((last - first) * k) / Math.max(1, picks - 1));
-            const sides = await neighbours(i + shift);
-            if (!sides) continue;
-            [sides[0], b.images[i + shift]!, sides[1]].forEach((image, position) => { totals[position]! += similarity(featuresA[i]!, describe(zoomIn(image, zoom))); });
-        }
-        return shift * STEP + (totals.indexOf(Math.max(...totals)) - 1) * (totals.some(Boolean) ? FRAME : 0);
+        return [{ from: 0, to: Infinity, offset: await refine(featuresA, b, { first, last, shift, zoom: index }, 24, signal) }];
     }
-    return null;
+
+    // Aucun décalage ne convient à toute la vidéo : on cherche plan par plan.
+    const shots = await alignShots(featuresA, plain, tables, async () => { await breathe(); signal.throwIfAborted(); });
+    const pieces: Piece[] = [];
+    for (const shot of shots) {
+        pieces.push({ from: shot.first * STEP, to: (shot.last + 1) * STEP, offset: await refine(featuresA, b, shot, 12, signal) });
+    }
+    return pieces.length ? joinPieces(pieces) : null;
+}
+
+/** On a comparé une image sur deux : l'image juste avant ou juste après est peut-être meilleure. */
+async function refine(featuresA: Float32Array[], b: Samples, { first, last, shift, zoom }: Shot, most: number, signal: AbortSignal): Promise<number> {
+    const picks = Math.min(most, last - first + 1);
+    const read = b.video && createReader(b.video, signal);
+    const neighbours = async (index: number): Promise<[Float32Array, Float32Array] | null> => {
+        const [before, after] = [b.between?.[index - 1], b.between?.[index]];
+        if (before && after) return [before, after];
+        const time = FRAME / 2 + index * STEP;
+        if (!read || time - FRAME < 0 || time + FRAME >= b.video!.duration) return null;
+        return [await read(time - FRAME), await read(time + FRAME)];
+    };
+    const totals = [0, 0, 0];
+    for (let k = 0; k < picks; k++) {
+        const i = first + Math.round(((last - first) * k) / Math.max(1, picks - 1));
+        const sides = await neighbours(i + shift);
+        if (!sides) continue;
+        [sides[0], b.images[i + shift]!, sides[1]].forEach((image, position) => { totals[position]! += similarity(featuresA[i]!, describe(zoomIn(image, ZOOMS[zoom]!))); });
+    }
+    return shift * STEP + (totals.indexOf(Math.max(...totals)) - 1) * (totals.some(Boolean) ? FRAME : 0);
 }

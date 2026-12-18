@@ -2,15 +2,19 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import type { ClipPlayerHandle } from "@/components/clip-player";
+import type { Piece, placeFor } from "@/lib/pieces";
 
 interface SharedTimelineProps {
     left: RefObject<ClipPlayerHandle | null>;
     right: RefObject<ClipPlayerHandle | null>;
     onScrub: () => void;
+    /** Calage qui change d'un plan à l'autre. */
+    pieces: Piece[] | null;
+    placeAt: (time: number) => ReturnType<typeof placeFor> | null;
 }
 
 /** Barre de temps des deux vidéos à la fois, limitée au passage qu'elles ont en commun. */
-export function SharedTimeline({ left, right, onScrub }: SharedTimelineProps) {
+export function SharedTimeline({ left, right, onScrub, pieces, placeAt }: SharedTimelineProps) {
     const ref = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -20,9 +24,10 @@ export function SharedTimeline({ left, right, onScrub }: SharedTimelineProps) {
             const [a, b, slider] = [left.current, right.current, ref.current];
             if (!a || !b || !slider || !a.video.duration || !b.video.duration) return;
             const time = a.time();
+            const several = pieces && pieces.length > 1 ? pieces : null;
             const gap = b.time() - time;
-            const from = Math.max(0, -gap);
-            const to = Math.min(a.video.duration, b.video.duration - gap);
+            const from = Math.max(0, -(several?.[0]!.offset ?? gap));
+            const to = Math.min(a.video.duration, b.video.duration - (several?.at(-1)!.offset ?? gap));
             slider.min = String(from);
             slider.max = String(to);
             slider.value = String(time);
@@ -30,7 +35,7 @@ export function SharedTimeline({ left, right, onScrub }: SharedTimelineProps) {
         };
         request = requestAnimationFrame(update);
         return () => cancelAnimationFrame(request);
-    }, [left, right]);
+    }, [left, right, pieces]);
 
     return (
         <input
@@ -47,9 +52,9 @@ export function SharedTimeline({ left, right, onScrub }: SharedTimelineProps) {
                 if (!a || !b) return;
                 const time = Number(event.currentTarget.value);
                 onScrub();
-                const gap = b.time() - a.time();
+                const other = placeAt(time)?.time ?? time + b.time() - a.time();
                 a.seek(time);
-                b.seek(time + gap);
+                b.seek(other);
             }}
         />
     );

@@ -262,7 +262,7 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
             const remaining = region.to + length * 0.3 - time;
             if (video.currentTime < region.from - length || remaining <= 0) backToLoop();
             // Retour programmé à l'avance : il tombe juste même si l'affichage saute des images.
-            else loopTimer = setTimeout(backToLoop, (remaining * 1000) / video.playbackRate);
+            else if (video.playbackRate > 0) loopTimer = setTimeout(backToLoop, (remaining * 1000) / video.playbackRate);
         };
 
         const gaps: number[] = [];

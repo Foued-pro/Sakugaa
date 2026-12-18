@@ -33,6 +33,8 @@ export async function decodeFrames(file: Uint8Array<ArrayBuffer>, timesFor: (dur
         output: frame => {
             try {
                 for (const index of signal.aborted ? [] : wanted.get(frame.timestamp) ?? []) { onFrame(frame, index); done++; }
+                // Certains fichiers ont deux images au même moment.
+                wanted.delete(frame.timestamp);
             } catch (error) {
                 failure ??= error;
             } finally {
