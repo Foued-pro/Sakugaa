@@ -211,17 +211,51 @@ export async function getTopSeries(limit: number): Promise<ArtistTag[]> {
     return tags.filter(t => t.count > 0 && !HIDDEN_SERIES.has(t.name)).map(({ name, count }) => ({ name, count }));
 }
 
-/** Meilleurs clips d'un anime, et les animateurs qui reviennent le plus parmi ses 100 meilleurs. */
-export async function getAnime(tag: string, maxAnimators = 12) {
-    const { posts, types } = await getPosts(`${tag} order:score`, 100, 1, 3600);
-    const seen = new Map<string, number>();
+/** Étiquettes sans intérêt comme filtre : elles décrivent le fichier, pas l'animation. */
+const NOT_TECHNIQUES = new Set(['animated', 'presumed', 'sound', 'production_materials', 'artist_unknown', 'western', 'remake', 'storyboard']);
+
+export interface Facet { name: string; count: number }
+export interface TagFacets { animators: Facet[]; series: Facet[]; techniques: Facet[] }
+
+function ranked(counts: Map<string, number>): Facet[] {
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
+}
+
+/** Animateurs, anime et techniques qui reviennent le plus parmi les 100 meilleurs clips d'une étiquette. */
+export const getFacets = cache(async (tag: string): Promise<TagFacets> => {
+    const { posts, types } = await getPosts(`${tag} order:score`, 100, 1, 21_600);
+    const animators = new Map<string, number>();
+    const series = new Map<string, number>();
+    const techniques = new Map<string, number>();
     for (const post of posts) {
-        for (const name of describe(post, types).tags) {
-            if (types[name] === 'artist' && name !== 'artist_unknown') seen.set(name, (seen.get(name) ?? 0) + 1);
+        for (const name of post.tags.split(' ')) {
+            if (!name || name === tag) continue;
+            const type = types[name];
+            const bucket = type === 'artist' ? animators
+                : type === 'copyright' ? series
+                : (type === 'general' || type === 'terminology') && !NOT_TECHNIQUES.has(name) ? techniques
+                : null;
+            if (name !== 'artist_unknown') bucket?.set(name, (bucket.get(name) ?? 0) + 1);
         }
     }
-    const animators = [...seen.entries()].sort((a, b) => b[1] - a[1]).slice(0, maxAnimators).map(([name]) => name);
-    return { clips: posts.slice(0, PAGE_SIZE).map(p => toCard(p, types)), animators };
+    // « soul_eater_series » regroupe toute la franchise : en double avec « soul_eater » quand les deux sont là.
+    for (const name of series.keys()) {
+        if (name.endsWith('_series') && series.has(name.slice(0, -'_series'.length))) series.delete(name);
+    }
+    return { animators: ranked(animators), series: ranked(series), techniques: ranked(techniques) };
+});
+
+/** Nombre exact de clips d'une recherche (l'API JSON ne le donne pas, la version XML oui). */
+export async function getClipCount(tags: string): Promise<number | null> {
+    try {
+        const query = new URLSearchParams({ tags, limit: '1' });
+        const res = await cachedFetch(`${API}/post.xml?${query}`, 3600, { headers: HEADERS });
+        if (!res.ok) return null;
+        const match = /<posts count="(\d+)"/.exec(await res.text());
+        return match ? Number(match[1]) : null;
+    } catch {
+        return null;
+    }
 }
 
 export function daysAgo(days: number): string {
