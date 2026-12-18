@@ -18,6 +18,7 @@ const navLinks = [
     { name: "Trending", href: "/trending", desc: "Top clips of the week and month" },
     { name: "Anime", href: "/anime", desc: "Most popular anime right now" },
     { name: "Animators", href: "/artists", desc: "Discover key animators" },
+    { name: "Updates", href: "/updates", desc: "What's new on the site" },
     { name: "About", href: "/about", desc: "About Sakugaa" },
 ]
 
@@ -125,7 +126,7 @@ export function Navbar() {
                         : 'bg-transparent border-b border-transparent'
                 }`}
             >
-                <div className={`${CONTAINER} pt-4 pb-3 grid grid-cols-2 md:grid-cols-[1fr_auto_1fr] items-center`}>
+                <div className={`${CONTAINER} pt-4 pb-3 grid grid-cols-2 lg:grid-cols-[1fr_auto_1fr] items-center`}>
                     <Link href="/" onClick={close} className="justify-self-start flex items-center gap-2.5 text-foreground transition-transform duration-200 active:scale-95">
                         <LogoMark className="h-[22px] w-auto shrink-0" />
                         <span className="text-xl font-bold tracking-[-0.04em]">
@@ -135,7 +136,7 @@ export function Navbar() {
 
                     <div
                         onPointerLeave={hideHoverPill}
-                        className="relative hidden md:flex justify-self-center items-center gap-1 p-1 rounded-full bg-surface-muted/95 border border-white/[0.08]"
+                        className="relative hidden lg:flex justify-self-center items-center gap-1 p-1 rounded-full bg-surface-muted/95 border border-white/[0.08]"
                     >
                         <span
                             ref={hoverPillRef}
@@ -158,7 +159,7 @@ export function Navbar() {
                                     href={link.href}
                                     aria-current={active ? 'page' : undefined}
                                     onPointerEnter={() => moveHoverPill(i)}
-                                    className={`relative z-10 px-3 lg:px-4 py-1.5 rounded-full text-sm font-medium active:scale-95 transition-[transform,color] duration-200 ${
+                                    className={`relative z-10 px-4 py-1.5 rounded-full text-sm font-medium active:scale-95 transition-[transform,color] duration-200 ${
                                         active
                                             ? 'text-foreground font-semibold'
                                             : 'text-foreground/75 hover:text-foreground'
@@ -196,7 +197,7 @@ export function Navbar() {
                         </Link>
                         <button
                             type="button"
-                            className="btn-smooth md:hidden w-10 h-10 flex items-center justify-center rounded-full bg-surface-muted border border-border text-foreground"
+                            className="btn-smooth lg:hidden w-10 h-10 flex items-center justify-center rounded-full bg-surface-muted border border-border text-foreground"
                             onClick={() => (menuVisible ? close() : openMenu())}
                             aria-expanded={menuVisible}
                             aria-controls="mobile-menu"
@@ -213,13 +214,13 @@ export function Navbar() {
                     <div
                         aria-hidden="true"
                         onClick={close}
-                        className={`fixed inset-0 z-40 bg-black/55 backdrop-blur-xs md:hidden transition-opacity duration-240 ${
+                        className={`fixed inset-0 z-40 bg-black/55 backdrop-blur-xs lg:hidden transition-opacity duration-240 ${
                             menuVisible ? 'opacity-100' : 'opacity-0'
                         }`}
                     />
                     <div
                         id="mobile-menu"
-                        className={`fixed top-0 left-0 right-0 z-50 md:hidden bg-card border-b border-border rounded-b-3xl shadow-2xl pt-20 pb-6 px-4 transition-[transform,opacity] duration-260 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                        className={`fixed top-0 left-0 right-0 z-50 lg:hidden bg-card border-b border-border rounded-b-3xl shadow-2xl pt-20 pb-6 px-4 transition-[transform,opacity] duration-260 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                             menuVisible ? 'translate-y-0 opacity-100' : '-translate-y-4 opacity-0'
                         }`}
                     >

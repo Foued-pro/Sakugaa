@@ -13,6 +13,7 @@ export function Footer() {
                 </div>
                 <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
                     <Link href="/about" className="hover:text-foreground transition-colors">About</Link>
+                    <Link href="/updates" className="hover:text-foreground transition-colors">Updates</Link>
                     <Link href="/contact" className="hover:text-foreground transition-colors">Contact</Link>
                     <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy</Link>
                     <Link href="/legal" className="hover:text-foreground transition-colors">Legal</Link>
