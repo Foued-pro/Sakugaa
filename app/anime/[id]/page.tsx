@@ -13,13 +13,11 @@ interface PageProps {
     searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-const KEYS: string[] = [];
-
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
     const resolved = await resolveAnime((await params).id);
     if (!resolved) return { title: 'Anime not found', robots: { index: false } };
     const name = animeName(resolved.tag);
-    const state = parseListState(await searchParams, KEYS);
+    const state = parseListState(await searchParams);
     return {
         title: `${name} sakuga: best animation cuts` + (state.page > 1 ? `, page ${state.page}` : ''),
         description: `The best animation cuts from ${name}, with their animators. Watch them frame by frame and next to their key animation.`,
@@ -33,7 +31,7 @@ export default async function AnimeSeriesPage({ params, searchParams }: PageProp
     if (!resolved) notFound();
 
     const { tag } = resolved;
-    const [visible, state] = await Promise.all([getClips(tag, 1, 1, 21_600).catch(() => null), searchParams.then(p => parseListState(p, KEYS))]);
+    const [visible, state] = await Promise.all([getClips(tag, 1, 1, 21_600).catch(() => null), searchParams.then(p => parseListState(p))]);
     // Aucun clip visible : l'étiquette existe, mais Sakugabooru cache ses clips.
     if (visible?.length === 0) notFound();
 

@@ -3,8 +3,8 @@ import { notFound } from 'next/navigation';
 import { BackLink } from '@/components/back-link';
 import { CONTAINER } from '@/components/card-grid';
 import { isPlainList, parseListState, TagClips } from '@/components/tag-clips';
-import { animeHref, animeName, artistHref, FEATURED_ARTISTS } from '@/lib/featured-artists';
-import { getFacets, prettyTag, resolveArtist } from '@/lib/sakuga';
+import { artistHref, FEATURED_ARTISTS } from '@/lib/featured-artists';
+import { getClips, prettyTag, resolveArtist } from '@/lib/sakuga';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,8 +12,6 @@ interface PageProps {
     params: Promise<{ id: string }>;
     searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
-
-const KEYS = ['anime'];
 
 function artistDetails(tag: string) {
     const known = FEATURED_ARTISTS.find(a => a.tag === tag);
@@ -29,7 +27,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
         };
     }
     const { tag, name } = artistDetails(resolved.tag);
-    const state = parseListState(await searchParams, KEYS);
+    const state = parseListState(await searchParams);
     return {
         title: `${name}: best sakuga clips` + (state.page > 1 ? `, page ${state.page}` : ''),
         description: `Watch the best animation cuts by ${name}: top-rated sakuga clips from Sakugabooru.`,
@@ -43,8 +41,8 @@ export default async function ArtistPage({ params, searchParams }: PageProps) {
     if (!resolved) notFound();
 
     const { tag, name, style } = artistDetails(resolved.tag);
-    const [facets, state] = await Promise.all([getFacets(tag), searchParams.then(p => parseListState(p, KEYS))]);
-    if (facets.animators.length + facets.series.length + facets.techniques.length === 0) notFound();
+    const [visible, state] = await Promise.all([getClips(tag, 1, 1, 21_600).catch(() => null), searchParams.then(p => parseListState(p))]);
+    if (visible?.length === 0) notFound();
 
     return (
         <main className="min-h-screen bg-background text-foreground">
@@ -58,7 +56,6 @@ export default async function ArtistPage({ params, searchParams }: PageProps) {
                         basePath={artistHref(tag)}
                         state={state}
                         withAnime
-                        filters={[{ key: 'anime', label: 'Anime', items: facets.series, nameOf: animeName, pageOf: series => ({ href: animeHref(series), label: `All ${animeName(series)} clips` }) }]}
                     />
                 </div>
             </div>

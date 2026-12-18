@@ -259,44 +259,6 @@ export async function getTopSeries(limit: number): Promise<ArtistTag[]> {
     return tags.filter(t => t.count > 0 && !HIDDEN_SERIES.has(t.name)).map(({ name, count }) => ({ name, count }));
 }
 
-/** Étiquettes sans intérêt comme filtre : elles décrivent le fichier, pas l'animation. */
-const NOT_TECHNIQUES = new Set(['animated', 'presumed', 'sound', 'production_materials', 'artist_unknown', 'western', 'remake', 'storyboard']);
-
-export interface Facet { name: string; count: number }
-export interface TagFacets { animators: Facet[]; series: Facet[]; techniques: Facet[] }
-
-function ranked(counts: Map<string, number>): Facet[] {
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
-}
-
-const FACET_PAGES = 3;
-
-/** Animateurs, anime et techniques des 300 meilleurs clips d'une étiquette : tous ses clips, pour la plupart des animateurs. */
-export const getFacets = cache(async (tag: string): Promise<TagFacets> => {
-    const pages = await Promise.all(Array.from({ length: FACET_PAGES }, (_, i) => getPosts(`${tag} order:score`, 100, i + 1, 21_600).catch(() => null)));
-    const posts = pages.flatMap(page => page?.posts ?? []);
-    const types: TagTypes = Object.assign({}, ...pages.map(page => page?.types ?? {}));
-    const animators = new Map<string, number>();
-    const series = new Map<string, number>();
-    const techniques = new Map<string, number>();
-    for (const post of posts) {
-        for (const name of post.tags.split(' ')) {
-            if (!name || name === tag) continue;
-            const type = types[name];
-            const bucket = type === 'artist' ? animators
-                : type === 'copyright' ? series
-                : (type === 'general' || type === 'terminology') && !NOT_TECHNIQUES.has(name) ? techniques
-                : null;
-            if (name !== 'artist_unknown') bucket?.set(name, (bucket.get(name) ?? 0) + 1);
-        }
-    }
-    // « soul_eater_series » regroupe toute la franchise : en double avec « soul_eater » quand les deux sont là.
-    for (const name of series.keys()) {
-        if (name.endsWith('_series') && series.has(name.slice(0, -'_series'.length))) series.delete(name);
-    }
-    return { animators: ranked(animators), series: ranked(series), techniques: ranked(techniques) };
-});
-
 /** Nombre exact de clips d'une recherche (l'API JSON ne le donne pas, la version XML oui). */
 export async function getClipCount(tags: string): Promise<number | null> {
     try {
