@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 interface ClipImageProps {
     frame: string;
-    /** Miniature basse définition de Sakugabooru : floutée en attendant l'image nette, ou seule s'il n'y en a pas. */
+    /** Miniature basse définition de Sakugabooru : visible en attendant l'image nette, ou seule s'il n'y en a pas. */
     poster: string;
     alt: string;
     priority?: boolean;
@@ -33,9 +33,9 @@ export function ClipImage({ frame, poster, alt, priority = false }: ClipImagePro
     }
     return (
         <>
-            {poster && !loaded && (
-                // Petite miniature, vite là : la carte n'est jamais vide.
-                <img src={poster} alt="" aria-hidden="true" loading={priority ? 'eager' : 'lazy'} decoding="async" className={`${fill} scale-110 blur-lg`} />
+            {poster && (
+                // Petite miniature, vite là. Elle reste dessous : l'image nette la recouvre sans laisser voir le fond.
+                <img src={poster} alt="" aria-hidden="true" loading={priority ? 'eager' : 'lazy'} decoding="async" className={fill} />
             )}
             <img
                 ref={ref}

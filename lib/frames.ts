@@ -20,7 +20,7 @@ async function prepare(frame: string, self: NonNullable<Env['WORKER_SELF_REFEREN
 /**
  * Fabrique en arrière-plan les images nettes du bas de la liste, pour qu'elles soient
  * prêtes quand on y descend. La page n'attend pas : le navigateur demande lui-même
- * les premières et montre la miniature floutée en attendant.
+ * les premières et montre la miniature de Sakugabooru en attendant.
  */
 export function prepareFrames(frames: string[], visible = 9): void {
     let self: Env['WORKER_SELF_REFERENCE'];
