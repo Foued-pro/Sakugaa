@@ -231,7 +231,8 @@ async function moderate(request: Request, [kind, id = '', action]: string[], env
     const columns = 'c.id, c.body, c.clip_id AS clipId, c.created_at AS createdAt, u.id AS userId, u.name, a.id AS avatar';
     const own = (row: { userId: string }) => ({ ...row, own: row.userId === user.id });
     if (request.method === 'GET' && kind === 'stats') {
-        const days = new URL(request.url).searchParams.get('days') === '30' ? 30 : 7;
+        const asked = Number(new URL(request.url).searchParams.get('days'));
+        const days = [1, 7, 30].includes(asked) ? asked : 7;
         return json(await collectStats(env as AnalyticsEnv, days));
     }
     if (request.method === 'GET' && kind === 'comments') {

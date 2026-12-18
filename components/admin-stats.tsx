@@ -15,6 +15,10 @@ const INK = '#8E8E99';
 const card = "rounded-2xl border border-border bg-card p-5 md:p-6";
 const number = new Intl.NumberFormat('fr-FR');
 const shortDay = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** À l'heure de l'ordinateur ou du téléphone, pas en temps universel. */
+const hourOnly = new Intl.DateTimeFormat('fr-FR', { hour: 'numeric' });
+const moment = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const slotLabel = (slot: string) => slot.includes('T') ? hourOnly.format(new Date(`${slot}:00:00Z`)) : shortDay.format(new Date(slot));
 const fmt = (value: number) => number.format(Math.round(value));
 
 /** Nom lisible des résultats Cloudflare. */
@@ -29,7 +33,7 @@ const OUTCOMES: Record<string, { label: string; normal: boolean }> = {
     loadShed: { label: 'Refusées : Cloudflare surchargé', normal: false },
 };
 
-interface Series { key: 'visitors' | 'views' | 'humans' | 'bots' | 'humanErrors' | 'botErrors' | 'accounts' | 'comments' | 'favorites'; label: string; color: string }
+interface Series { key: 'visitors' | 'views' | 'humans' | 'bots' | 'humanErrors' | 'botErrors' | 'cut' | 'accounts' | 'comments' | 'favorites'; label: string; color: string }
 
 /** Colonnes par jour, empilées quand il y a deux séries, avec une bulle au survol. */
 function Columns({ data, series, title }: { data: Stats['daily']; series: Series[]; title: string }) {
@@ -83,7 +87,7 @@ function Columns({ data, series, title }: { data: Stats['daily']; series: Series
                                     const gap = index > 0 ? 2 : 0;
                                     return <path key={s.key} d={columnPath(x, to, bar, Math.max(0, from - to - gap), last)} fill={s.color} />;
                                 })}
-                                {i % every === 0 && <text x={left + band * i + band / 2} y={height - 6} textAnchor="middle" fontSize={11} fill={INK}>{shortDay.format(new Date(row.day))}</text>}
+                                {i % every === 0 && <text x={left + band * i + band / 2} y={height - 6} textAnchor="middle" fontSize={11} fill={INK}>{slotLabel(row.day)}</text>}
                                 <rect x={left + band * i} y={0} width={band} height={height - bottom} fill="transparent" onMouseEnter={() => setHover(i)} />
                             </g>
                         );
@@ -93,7 +97,7 @@ function Columns({ data, series, title }: { data: Stats['daily']; series: Series
                 {hover !== null && data[hover] && (
                     <div className="pointer-events-none absolute top-0 z-10 rounded-xl border border-border bg-[#1c1c22] px-3 py-2 text-xs shadow-xl"
                         style={{ left: `${Math.min(80, ((left + band * hover + band / 2) / width) * 100)}%`, transform: 'translateX(-50%)' }}>
-                        <p className="font-semibold text-foreground">{shortDay.format(new Date(data[hover].day))}</p>
+                        <p className="font-semibold text-foreground">{slotLabel(data[hover].day)}</p>
                         {series.map(s => (
                             <p key={s.key} className="mt-1 flex items-center gap-1.5 text-muted-foreground">
                                 <span className="w-2 h-2 rounded-sm" style={{ background: s.color }} aria-hidden="true" />
@@ -154,7 +158,7 @@ function Ranking({ title, rows, empty }: { title: string; rows: { label: React.R
 
 export function AdminStats() {
     const account = useAccount();
-    const [days, setDays] = useState<7 | 30>(7);
+    const [days, setDays] = useState<1 | 7 | 30>(1);
     const [stats, setStats] = useState<Stats | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
 
@@ -179,15 +183,16 @@ export function AdminStats() {
     }
 
     const t = stats?.totals;
+    const unit = stats?.hourly ? 'heure' : 'jour';
     const botShare = t && t.humanRequests + t.botRequests ? Math.round((t.botRequests / (t.humanRequests + t.botRequests)) * 100) : 0;
 
     return (
         <div className="space-y-6">
             <div className="flex flex-wrap items-center gap-2">
-                {([7, 30] as const).map(value => (
+                {([1, 7, 30] as const).map(value => (
                     <button key={value} type="button" onClick={() => { setStats(null); setDays(value); }} aria-pressed={days === value}
                         className={`btn-smooth px-4 py-1.5 rounded-full text-sm font-medium border ${days === value ? 'bg-white text-black border-white' : 'bg-card text-muted-foreground border-border hover:border-white/30 hover:text-foreground'}`}>
-                        {value} jours
+                        {value === 1 ? '24 heures' : `${value} jours`}
                     </button>
                 ))}
                 {!stats && !problem && <span className="ml-2 text-sm text-muted-foreground">Chargement…</span>}
@@ -209,7 +214,7 @@ export function AdminStats() {
             {stats && t && (
                 <>
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                        <Tile label="Visiteurs (humains)" value={t.visitors} note="Uniques par jour, additionnés, sans toi" />
+                        <Tile label="Visiteurs (humains)" value={t.visitors} note={stats.hourly ? 'Uniques, sans toi' : 'Uniques par jour, additionnés, sans toi'} />
                         <Tile label="Pages vues (humains)" value={t.views} />
                         <Tile label="Requêtes de robots" value={t.botRequests} note={`${botShare} % de toutes les requêtes`} />
                         <Tile label="Erreurs chez les humains" value={t.humanErrors} note={`Et ${fmt(t.botErrors)} chez les robots`} tone={t.humanErrors > 0 ? 'bad' : undefined} />
@@ -237,7 +242,7 @@ export function AdminStats() {
                             </ul>
                         </section>
                         <Ranking title="Miniatures et autres incidents" empty="Rien à signaler."
-                            rows={stats.notes.map(row => ({ key: row.note, label: `${row.note} (${fmt(row.humans)} humains)`, value: row.humans + row.bots }))} />
+                            rows={stats.notes.map(row => ({ key: row.note, label: `${row.note} (${fmt(row.humans)} humains, dernière fois ${moment.format(new Date(row.last))})`, value: row.humans + row.bots }))} />
                     </div>
 
                     <section className={card}>
@@ -247,7 +252,7 @@ export function AdminStats() {
                             <div className="mt-3 overflow-x-auto">
                                 <table className="w-full text-sm">
                                     <thead className="text-left text-xs text-muted-foreground">
-                                        <tr><th className="py-2 pr-3 font-medium">Code</th><th className="py-2 pr-3 font-medium">Page</th><th className="py-2 pr-3 font-medium">Raison</th><th className="py-2 pr-3 font-medium text-right">Humains</th><th className="py-2 font-medium text-right">Robots</th></tr>
+                                        <tr><th className="py-2 pr-3 font-medium">Code</th><th className="py-2 pr-3 font-medium">Page</th><th className="py-2 pr-3 font-medium">Raison</th><th className="py-2 pr-3 font-medium">Dernière fois</th><th className="py-2 pr-3 font-medium text-right">Humains</th><th className="py-2 font-medium text-right">Robots</th></tr>
                                     </thead>
                                     <tbody>
                                         {stats.errors.map(row => (
@@ -255,6 +260,7 @@ export function AdminStats() {
                                                 <td className="py-2 pr-3 tabular-nums">{row.status}</td>
                                                 <td className="py-2 pr-3 break-all">{row.path}</td>
                                                 <td className="py-2 pr-3 text-muted-foreground break-words">{row.note || '—'}</td>
+                                                <td className="py-2 pr-3 whitespace-nowrap tabular-nums text-muted-foreground">{moment.format(new Date(row.last))}</td>
                                                 <td className={`py-2 pr-3 text-right tabular-nums ${row.humans ? 'text-rose-400' : 'text-muted-foreground'}`}>{fmt(row.humans)}</td>
                                                 <td className="py-2 text-right tabular-nums text-muted-foreground">{fmt(row.bots)}</td>
                                             </tr>
@@ -265,10 +271,11 @@ export function AdminStats() {
                         )}
                     </section>
 
-                    <div className="grid lg:grid-cols-3 gap-4 empty:hidden">
-                        <Columns title="Visiteurs humains par jour" data={stats.daily} series={[{ key: 'visitors', label: 'Visiteurs', color: HUMAN }]} />
-                        <Columns title="Requêtes par jour : humains et robots" data={stats.daily} series={[{ key: 'humans', label: 'Humains', color: HUMAN }, { key: 'bots', label: 'Robots', color: ROBOT }]} />
-                        <Columns title="Erreurs serveur par jour" data={stats.daily} series={[{ key: 'humanErrors', label: 'Humains', color: HUMAN }, { key: 'botErrors', label: 'Robots', color: ROBOT }]} />
+                    <div className="grid lg:grid-cols-2 gap-4 empty:hidden">
+                        <Columns title={`Visiteurs humains par ${unit}`} data={stats.daily} series={[{ key: 'visitors', label: 'Visiteurs', color: HUMAN }]} />
+                        <Columns title={`Requêtes par ${unit} : humains et robots`} data={stats.daily} series={[{ key: 'humans', label: 'Humains', color: HUMAN }, { key: 'bots', label: 'Robots', color: ROBOT }]} />
+                        <Columns title={`Erreurs serveur par ${unit}`} data={stats.daily} series={[{ key: 'humanErrors', label: 'Humains', color: HUMAN }, { key: 'botErrors', label: 'Robots', color: ROBOT }]} />
+                        <Columns title={`Requêtes coupées par Cloudflare, par ${unit}`} data={stats.daily} series={[{ key: 'cut', label: 'Coupées', color: HUMAN }]} />
                     </div>
 
                     <div className="grid lg:grid-cols-2 gap-4">

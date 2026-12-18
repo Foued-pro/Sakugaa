@@ -163,12 +163,12 @@ async function sql(env: AnalyticsEnv, query: string): Promise<Row[]> {
 }
 
 /** Résultats des appels du Worker vus par Cloudflare, dont ceux que le Worker ne voit pas (calcul dépassé…). */
-async function outcomes(env: AnalyticsEnv, from: Date): Promise<{ date: string; status: string; requests: number }[]> {
+async function outcomes(env: AnalyticsEnv, from: Date, unit: 'date' | 'datetimeHour' = 'date'): Promise<{ date: string; status: string; requests: number }[]> {
     const query = `query($account: String!, $from: Time!, $to: Time!) {
         viewer { accounts(filter: { accountTag: $account }) {
             workersInvocationsAdaptive(limit: 10000, filter: { scriptName: "sakugaa", datetime_geq: $from, datetime_leq: $to }) {
                 sum { requests }
-                dimensions { date status }
+                dimensions { date: ${unit} status }
             }
         } }
     }`;
@@ -187,13 +187,23 @@ async function outcomes(env: AnalyticsEnv, from: Date): Promise<{ date: string; 
 }
 
 const n = (value: unknown) => Number(value) || 0;
-const dayOf = (value: unknown) => String(value).slice(0, 10);
+/** Coupures faites par Cloudflare : le site ne peut pas les noter lui-même. */
+const CUT = new Set(['exceededResources', 'exceededCpu', 'exceededMemory', 'loadShed']);
 
-/** Les jours de la période, du plus ancien au plus récent. */
-function daysBack(days: number): string[] {
-    const today = Date.now();
-    return Array.from({ length: days }, (_, i) => new Date(today - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10));
+const DAY = 86_400;
+const HOUR = 3_600;
+/** Nom d'une tranche, en temps universel : « 2026-12-18 » ou « 2026-12-18T09 ». */
+const slotOf = (value: unknown, hourly: boolean) => String(value).replace(' ', 'T').slice(0, hourly ? 13 : 10);
+
+/** Les jours ou les heures de la période, du plus ancien au plus récent. */
+function slotsBack(count: number, hourly: boolean): string[] {
+    const size = (hourly ? HOUR : DAY) * 1000;
+    return Array.from({ length: count }, (_, i) => slotOf(new Date(Date.now() - (count - 1 - i) * size).toISOString(), hourly));
 }
+
+/** Date d'une réponse SQL (« 2026-12-18 09:15:00 », temps universel) en ISO. */
+const isoOf = (value: unknown) => `${String(value).replace(' ', 'T').slice(0, 19)}Z`;
+const later = (a: string, b: string) => a > b ? a : b;
 
 async function settle<T>(task: Promise<T>, fallback: T, problems: string[], label: string): Promise<T> {
     try {
@@ -205,32 +215,39 @@ async function settle<T>(task: Promise<T>, fallback: T, problems: string[], labe
 }
 
 export interface Stats {
-    days: string[];
+    /** Vrai sur 24 heures : « daily » contient alors des heures. */
+    hourly: boolean;
     configured: boolean;
     problems: string[];
     totals: { visitors: number; views: number; humanRequests: number; botRequests: number; humanErrors: number; botErrors: number; searches: number; compares: number; emptySearches: number; contacts: number; accounts: number; comments: number; favorites: number; totalAccounts: number };
-    daily: { day: string; visitors: number; views: number; humans: number; bots: number; humanErrors: number; botErrors: number; accounts: number; comments: number; favorites: number }[];
+    daily: { day: string; visitors: number; views: number; humans: number; bots: number; humanErrors: number; botErrors: number; cut: number; accounts: number; comments: number; favorites: number }[];
     pages: { path: string; title: string; views: number }[];
     searches: { query: string; count: number }[];
     empty: { query: string; count: number }[];
     referrers: { host: string; count: number }[];
     countries: { country: string; count: number }[];
     bots: { name: string; count: number }[];
-    errors: { status: number; kind: string; path: string; note: string; humans: number; bots: number }[];
-    notes: { note: string; humans: number; bots: number }[];
+    /** « last » : quart d'heure de la dernière fois, en ISO. */
+    errors: { status: number; kind: string; path: string; note: string; humans: number; bots: number; last: string }[];
+    notes: { note: string; humans: number; bots: number; last: string }[];
     outcomes: { status: string; requests: number }[] | null;
 }
 
+/** Un seul jour demandé : les 24 dernières heures, heure par heure. */
 export async function collectStats(env: AnalyticsEnv, days: number): Promise<Stats> {
+    const hourly = days === 1;
     const problems: string[] = [];
-    const period = `timestamp > NOW() - INTERVAL '${days}' DAY`;
-    const day = `toStartOfInterval(timestamp, INTERVAL '1' DAY)`;
-    const since = Math.floor(Date.now() / 1000) - days * 86_400;
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    // Sur 24 heures, on part d'une heure pile : la première colonne est complète.
+    const since = hourly ? (Math.floor(nowSeconds / HOUR) - 23) * HOUR : nowSeconds - days * DAY;
+    const period = `timestamp >= toDateTime(${since})`;
+    const day = `toStartOfInterval(timestamp, INTERVAL '1' ${hourly ? 'HOUR' : 'DAY'})`;
+    const quarter = `toStartOfInterval(timestamp, INTERVAL '15' MINUTE)`;
     const configured = Boolean(env.CF_ANALYTICS_TOKEN && env.CF_ACCOUNT_ID);
     const q = (label: string, query: string) => configured ? settle(sql(env, query), [], problems, label) : Promise.resolve([] as Row[]);
     const db = env.DB!;
     const perDay = (table: string, column: string) => settle(
-        db.prepare(`SELECT date(${column}, 'unixepoch') AS day, count(*) AS n FROM ${table} WHERE ${column} > ? GROUP BY day`).bind(since).all<{ day: string; n: number }>().then(r => r.results),
+        db.prepare(`SELECT strftime('${hourly ? '%Y-%m-%dT%H' : '%Y-%m-%d'}', ${column}, 'unixepoch') AS day, count(*) AS n FROM ${table} WHERE ${column} >= ? GROUP BY day`).bind(since).all<{ day: string; n: number }>().then(r => r.results),
         [], problems, table,
     );
 
@@ -243,21 +260,21 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         q('sans résultat', `SELECT blob3 AS query, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'event' AND blob1 = 'empty' AND blob5 = '' AND ${period} GROUP BY query ORDER BY n DESC LIMIT 15`),
         q('provenances', `SELECT blob7 AS host, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND blob7 != '' AND ${period} GROUP BY host ORDER BY n DESC LIMIT 10`),
         q('pays', `SELECT blob4 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'view' AND blob5 = '' AND ${period} GROUP BY country ORDER BY n DESC LIMIT 10`),
-        q('erreurs', `SELECT double1 AS status, blob1 AS kind, blob2 AS path, blob3 AS note, blob5 AS bot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND double1 >= 500 AND ${period} GROUP BY status, kind, path, note, bot ORDER BY n DESC LIMIT 300`),
-        q('notes', `SELECT blob3 AS note, blob5 AS bot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND blob3 != '' AND double1 < 500 AND ${period} GROUP BY note, bot ORDER BY n DESC LIMIT 100`),
+        q('erreurs', `SELECT double1 AS status, blob1 AS kind, blob2 AS path, blob3 AS note, blob5 AS bot, ${quarter} AS slot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND double1 >= 500 AND ${period} GROUP BY status, kind, path, note, bot, slot ORDER BY slot DESC LIMIT 2000`),
+        q('notes', `SELECT blob3 AS note, blob5 AS bot, ${quarter} AS slot, SUM(_sample_interval) AS n FROM ${DATASET} WHERE index1 = 'req' AND blob3 != '' AND double1 < 500 AND ${period} GROUP BY note, bot, slot ORDER BY slot DESC LIMIT 5000`),
         perDay('users', 'created_at'),
         perDay('comments', 'created_at'),
         perDay('favorites', 'added_at'),
         settle(db.prepare('SELECT count(*) AS n FROM users').first<{ n: number }>().then(row => row?.n ?? 0), 0, problems, 'comptes'),
-        configured ? settle(outcomes(env, new Date(since * 1000)), null, problems, 'Cloudflare') : Promise.resolve(null),
+        configured ? settle(outcomes(env, new Date(since * 1000), hourly ? 'datetimeHour' : 'date'), null, problems, 'Cloudflare') : Promise.resolve(null),
     ]);
 
-    const list = daysBack(days);
-    const daily = new Map(list.map(d => [d, { day: d, visitors: 0, views: 0, humans: 0, bots: 0, humanErrors: 0, botErrors: 0, accounts: 0, comments: 0, favorites: 0 }]));
+    const list = slotsBack(hourly ? 24 : days, hourly);
+    const daily = new Map(list.map(d => [d, { day: d, visitors: 0, views: 0, humans: 0, bots: 0, humanErrors: 0, botErrors: 0, cut: 0, accounts: 0, comments: 0, favorites: 0 }]));
     const bots = new Map<string, number>();
     for (const row of requests) {
         if (row.bot === INTERNAL) continue;
-        const entry = daily.get(dayOf(row.day));
+        const entry = daily.get(slotOf(row.day, hourly));
         const human = !row.bot;
         const failed = n(row.failed) === 1;
         if (!human) bots.set(String(row.bot), (bots.get(String(row.bot)) ?? 0) + n(row.n));
@@ -265,9 +282,12 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
         entry[human ? 'humans' : 'bots'] += n(row.n);
         if (failed) entry[human ? 'humanErrors' : 'botErrors'] += n(row.n);
     }
+    // L'empreinte change chaque jour : sur une journée, elle ne compte qu'une fois même si la personne revient.
+    const people = new Set<string>();
     for (const row of visitors) {
-        const entry = daily.get(dayOf(row.day));
+        const entry = daily.get(slotOf(row.day, hourly));
         if (!entry) continue;
+        people.add(String(row.visitor));
         entry.visitors += 1;
         entry.views += n(row.n);
     }
@@ -281,29 +301,35 @@ export async function collectStats(env: AnalyticsEnv, days: number): Promise<Sta
     const grouped = new Map<string, Stats['errors'][number]>();
     for (const row of errors) {
         const key = `${row.status}|${row.path}|${row.note}`;
-        const entry = grouped.get(key) ?? { status: n(row.status), kind: String(row.kind), path: String(row.path), note: String(row.note), humans: 0, bots: 0 };
+        const entry = grouped.get(key) ?? { status: n(row.status), kind: String(row.kind), path: String(row.path), note: String(row.note), humans: 0, bots: 0, last: '' };
         entry[row.bot ? 'bots' : 'humans'] += n(row.n);
+        entry.last = later(entry.last, isoOf(row.slot));
         grouped.set(key, entry);
     }
     const noteMap = new Map<string, Stats['notes'][number]>();
     for (const row of notes) {
-        const entry = noteMap.get(String(row.note)) ?? { note: String(row.note), humans: 0, bots: 0 };
+        const entry = noteMap.get(String(row.note)) ?? { note: String(row.note), humans: 0, bots: 0, last: '' };
         entry[row.bot ? 'bots' : 'humans'] += n(row.n);
+        entry.last = later(entry.last, isoOf(row.slot));
         noteMap.set(entry.note, entry);
     }
     const cloudTotals = new Map<string, number>();
-    for (const row of cloud ?? []) cloudTotals.set(row.status, (cloudTotals.get(row.status) ?? 0) + row.requests);
+    for (const row of cloud ?? []) {
+        cloudTotals.set(row.status, (cloudTotals.get(row.status) ?? 0) + row.requests);
+        const entry = daily.get(slotOf(row.date, hourly));
+        if (entry && CUT.has(row.status)) entry.cut += row.requests;
+    }
 
     const event = (name: string) => n(events.find(row => row.name === name)?.n);
     const rows = [...daily.values()];
     const sum = (field: keyof Stats['daily'][number]) => rows.reduce((total, row) => total + (row[field] as number), 0);
 
     return {
-        days: list,
+        hourly,
         configured,
         problems,
         totals: {
-            visitors: sum('visitors'), views: sum('views'), humanRequests: sum('humans'), botRequests: sum('bots'),
+            visitors: people.size, views: sum('views'), humanRequests: sum('humans'), botRequests: sum('bots'),
             humanErrors: sum('humanErrors'), botErrors: sum('botErrors'),
             searches: searches.reduce((total, row) => total + n(row.n), 0), compares: event('compare'), emptySearches: event('empty'), contacts: event('contact'),
             accounts: sum('accounts'), comments: sum('comments'), favorites: sum('favorites'), totalAccounts,
