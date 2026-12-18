@@ -142,7 +142,7 @@ export function suggest(index: TagIndex, text: string, allowed: (name: string, k
         else if (contains.length < limit && key.includes(query)) contains.push(entry);
         if (starts.length === limit) break;
     }
-    const exact = index.byKey.get(query);
+    const exact = index.byKey.get(query) ?? keyword(index, query.split(' '));
     // Rien ne correspond : une saison (« jjk season 2 »), ou une faute de frappe.
     if (!starts.length && !contains.length && !via.size) {
         const [only, ...others] = askedSeason(query) ? understand(index, text).tags : [];
@@ -246,6 +246,66 @@ function split(index: TagIndex, words: string[], typos: boolean) {
     return { found, missed };
 }
 
+/** Sans espaces entre les mots : « 進撃 » se cherche n'importe où dans « 進撃の巨人 ». */
+const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+/** Le nom le plus connu doit avoir au moins autant de clips (moins s'il est seul), et autant de fois plus que le suivant. */
+const KNOWN = 20;
+const KNOWN_ALONE = 10;
+const FAMOUS = 100;
+/** Au-delà, un mot du titre n'en est plus l'essentiel : « The Woman Called Fujiko Mine » n'est pas « woman ». */
+const TITLE_WORDS = 4;
+const SMALL = new Set('a an and at de for from in la le no of on san the to wa with wo x'.split(' '));
+/** Mots qui décrivent une scène : qui tape « bird » ou « smile » ne cherche pas un titre. */
+const SCENE = new Set(`angry anime animation aura back best bike bird birds blood boat body boxing boy boys camera car cat cats city clip clips
+    cloud clouds combat cute dark death dog dogs door drawing dress drinking eating effect ending energy epic eye eyes face faces fast feet finger fish
+    flower flowers forest game ghost girl girls good gun guns hand hands happy head heart horse house hug hugging jumping kick kicks kiss kissing laugh
+    laughing leaf leaves legs light looking love magic man martial men monkey moon morning mouth movement movie music new night ocean old opening piano
+    plane power punches rain red river rock scene school sea shadow ship shot sitting sky sleep sleeping slow smile smiling snow space standing star stars
+    street sun sunset super sword swords talking time train transform tree trees turning walk war water wave waves white wings woman women world writing`.split(/\s+/));
+const AHEAD = 2.5;
+
+/**
+ * Anime ou animateur désigné par un mot de son nom : « titan » → Attack on Titan, « matsumoto » → Norio Matsumoto.
+ * Seulement s'il domine nettement : « sword » ou « love » sont dans trop de titres pour en choisir un.
+ */
+function keyword(index: TagIndex, words: string[], ok: (kind: TagKind) => boolean = () => true): Entry | undefined {
+    if (!words.every(word => word.length >= (NO_SPACES.test(word) ? 2 : 3)) || words.every(word => SCENE.has(word) || SMALL.has(word))) return undefined;
+    const tests = words.map(word => NO_SPACES.test(word) ? (key: string) => key.includes(word) : (key: string) => ` ${key} `.includes(` ${word} `));
+    const best = new Map<Entry, number>();
+    for (const { key, entry } of [...index.tags, ...index.others]) {
+        if (entry[1] === 't' || !ok(entry[1]) || !tests.every(test => test(key)) || key.split(' ').filter(word => !SMALL.has(word)).length > TITLE_WORDS) continue;
+        const root = entry[1] === 's' ? index.byName.get(familyOf(index.parts, entry[0])?.root ?? '') ?? wholeSeries(index.byName, entry) : entry;
+        // Le compte du nom trouvé, pas de toute sa série : un film de Naruto ne fait pas de « rock » un mot de Naruto.
+        best.set(root, Math.max(best.get(root) ?? 0, entry[2]));
+    }
+    const [first, ...others] = [...best].sort((a, b) => b[1] - a[1]);
+    if (!first) return undefined;
+    const base = first[0][0].replace(/_series$/, '');
+    // « dragon_ball_super » n'est pas un concurrent de « dragon_ball ».
+    const rival = others.find(([entry]) => !entry[0].startsWith(base));
+    return first[1] >= (rival ? Math.max(KNOWN, rival[1] * AHEAD) : KNOWN_ALONE) ? first[0] : undefined;
+}
+
+/** Les mots restants désignent ensemble un nom, ou chacun le sien : « nakamura titan ». Tous, sinon aucun. */
+function keywords(index: TagIndex, words: string[], found: Entry[]): Entry[] {
+    const free = (taken: Entry[]) => (kind: TagKind) => !taken.some(entry => entry[1] === kind);
+    const together = keyword(index, words, free(found));
+    // « black clover julius » parle d'un personnage, pas d'un animateur peu connu.
+    if (together?.[1] === 'a' && together[2] < FAMOUS && found.length) return [];
+    if (together || words.length !== 2) return together ? [together] : [];
+    const first = keyword(index, [words[0]!], free(found));
+    const second = first && keyword(index, [words[1]!], free([...found, first]));
+    return second ? [first, second] : [];
+}
+
+/** Nom exact presque inconnu (« clover », 8 clips) alors que le mot désigne un anime bien plus connu (Black Clover). */
+const OBSCURE = 20;
+function betterKnown(index: TagIndex, entry: Entry, text: string): Entry | undefined {
+    if (entry[2] >= KNOWN) return undefined;
+    const known = keyword(index, nameKey(text).split(' '));
+    return known && known[2] >= entry[2] * OBSCURE ? known : undefined;
+}
+
 /** Étiquettes d'une saison : la sienne si elle existe, sinon l'anime et « season:2 », cherchée dans la source des clips. */
 function seasonTags(index: TagIndex, anime: string, season: Season): string[] | null {
     const part = familyOf(index.parts, anime)?.parts.find(p => seasonNumber(p) === season);
@@ -272,7 +332,10 @@ export function understand(index: TagIndex, text: string, picked = false): Under
     const typed = toTag(text).replace(/^-+/, '');
     const named = index.byName.get(typed);
     const whole = named ? (picked ? named : wholeSeries(index.byName, named)) : index.byKey.get(nameKey(text));
-    if (whole) return { tags: [whole[0]], missed: '', otherAnime: [] };
+    if (whole) {
+        const known = picked ? undefined : betterKnown(index, whole, text);
+        return { tags: [(known ?? whole)[0]], missed: '', otherAnime: [], ...(known && { typed: text.trim() }) };
+    }
 
     const asked = picked ? null : askedSeason(nameKey(text));
     if (asked?.rest) {
@@ -284,10 +347,16 @@ export function understand(index: TagIndex, text: string, picked = false): Under
 
     const words = nameKey(text).split(' ').filter(Boolean);
     const exact = split(index, words, false);
+    // Un mot du titre passe avant une faute de frappe, sans ajouter un deuxième anime ou animateur.
+    const fromWords = exact.missed.length ? keywords(index, exact.missed, exact.found) : [];
+    if (fromWords.length) {
+        exact.found.push(...fromWords);
+        exact.missed = [];
+    }
     // Les fautes seulement s'il reste un mot inconnu : un nom bien écrit n'est jamais « corrigé ».
     const close = exact.missed.length ? split(index, words, true) : exact;
-    const corrected = close.missed.length < exact.missed.length;
-    const { found, missed } = corrected ? close : exact;
+    const corrected = fromWords.length > 0 || close.missed.length < exact.missed.length;
+    const { found, missed } = close.missed.length < exact.missed.length ? close : exact;
     // Rien de reconnu : on cherche le texte tel quel, la page dira qu'il n'y a rien.
     if (!found.length) return { tags: typed ? [typed] : [], missed: '', otherAnime: [] };
     const names = (kind: (k: TagKind) => boolean) => [...new Set(found.filter(entry => kind(entry[1])).map(entry => entry[0]))];
