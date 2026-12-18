@@ -9,21 +9,22 @@ const megabytes = (bytes: number) => Math.round(bytes / 1e6);
  * Écrit directement dans la page : la progression change à chaque image lue,
  * bien trop souvent pour redessiner toute la fenêtre avec React.
  */
-export function showProgress(root: HTMLElement | null, { percent, received, size, read, total, side, picture }: MatchProgress) {
+export function showProgress(root: HTMLElement | null, { percent, received, size, read, total, side, picture, single }: MatchProgress) {
     const panel = root?.querySelector<HTMLElement>('[data-progress]');
     if (!root || !panel) return;
     panel.dataset.progress = String(percent);
     const step = panel.querySelector('[data-step]');
     if (step) {
-        step.textContent = size && received < size ? `Loading both videos, ${megabytes(received)} of ${megabytes(size)} MB`
-            : total && read >= total ? 'Finding the same shots'
+        const loading = single ? 'Loading the video' : 'Loading both videos';
+        step.textContent = size && received < size ? `${loading}, ${megabytes(received)} of ${megabytes(size)} MB`
+            : total && read >= total ? single ? 'Finding the matching frame' : 'Finding the same shots'
             : total ? `${read} of ${total} frames checked`
-                : received ? `Loading both videos, ${megabytes(received)} MB` : 'Opening both videos';
+                : received ? `${loading}, ${megabytes(received)} MB` : single ? 'Opening the video' : 'Opening both videos';
     }
 
     const canvas = picture && root.querySelectorAll('canvas')[side];
     if (!canvas) return;
-    const [fullWidth, fullHeight] = 'videoWidth' in picture ? [picture.videoWidth, picture.videoHeight] : [picture.displayWidth, picture.displayHeight];
+    const [fullWidth, fullHeight] = 'videoWidth' in picture ? [picture.videoWidth, picture.videoHeight] : 'naturalWidth' in picture ? [picture.naturalWidth, picture.naturalHeight] : [picture.displayWidth, picture.displayHeight];
     const scale = Math.min(canvas.width / fullWidth, canvas.height / fullHeight);
     const [width, height] = [fullWidth * scale, fullHeight * scale];
     canvas.getContext('2d')?.drawImage(picture, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
@@ -84,7 +85,7 @@ export function MatchProgressBar() {
             <div role="progressbar" aria-label="Matching frames" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0} className="h-1.5 my-2 rounded-full bg-white/15 overflow-hidden">
                 <div className="h-full rounded-full bg-foreground" style={{ width: 'var(--progress, 0%)' }} />
             </div>
-            <p data-step className="text-xs text-muted-foreground tabular-nums truncate">Opening both videos</p>
+            <p data-step className="text-xs text-muted-foreground tabular-nums truncate">Opening</p>
         </div>
     );
 }

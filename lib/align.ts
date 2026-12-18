@@ -24,7 +24,7 @@ const SEEK_TIMEOUT_MS = 4000;
 /** Plus serré, un seul décalage pour toute la vidéo n'est plus assez sûr. */
 const MIN_SINGLE_ZOOM = 0.7;
 /** Image à montrer pendant la recherche. */
-export type Picture = HTMLVideoElement | VideoFrame;
+export type Picture = HTMLVideoElement | VideoFrame | HTMLImageElement;
 
 export interface MatchProgress {
     percent: number;
@@ -37,6 +37,8 @@ export interface MatchProgress {
     /** Vidéo qui vient d'avancer : 0 à gauche, 1 à droite. */
     side: 0 | 1;
     picture?: Picture;
+    /** Une seule vidéo, comparée à un dessin fixe. */
+    single?: boolean;
     /** L'iPhone (mode économie d'énergie) attend un toucher pour lire les vidéos. */
     blocked?: boolean;
 }
@@ -249,6 +251,63 @@ export async function matchClips(srcA: string, srcB: string, signal: AbortSignal
     const { a, b } = await readBoth(srcA, srcB, signal, onProgress);
     const pieces = await findPieces(a, b, signal, onProgress).catch(() => null);
     return { pieces, sources: [a.url, b.url] };
+}
+
+export interface FoundStill {
+    /** Milieu de l'image la plus ressemblante, en secondes ; null si aucune ne convient. */
+    time: number | null;
+    /** Assez ressemblante pour l'affirmer. */
+    sure: boolean;
+    /** Partie du dessin visible à l'écran ; null quand elle n'est pas assez claire. */
+    framing: Framing | null;
+    /** Format de la vidéo et du dessin : largeur sur hauteur. */
+    ratio: number;
+    sheet: number;
+    /** La vidéo déjà téléchargée. */
+    source: string;
+}
+
+/** Mesurés sur 33 dessins : au-dessus du premier, presque toujours la bonne image ; au-dessous du second, rarement. */
+const SURE_STILL = 0.33;
+const LIKELY_STILL = 0.25;
+
+async function openImage(src: string): Promise<HTMLImageElement> {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    return image;
+}
+
+/** Cherche l'image de la vidéo qui va avec un dessin fixe. */
+export async function matchStill(src: string, stillSrc: string, signal: AbortSignal, onProgress: (progress: MatchProgress) => void): Promise<FoundStill> {
+    const side: SideProgress = { ...NOT_STARTED };
+    const [samples, image] = await Promise.all([
+        readSamples(src, signal, (change, picture) => {
+            Object.assign(side, change);
+            onProgress({
+                percent: Math.min(1, side.loaded) * LOADING + (side.total ? side.read / side.total : 0) * READING,
+                received: side.received, size: side.size, read: side.read, total: side.total,
+                side: 0, single: true, ...(picture && { picture }), blocked: Boolean(side.blocked),
+            });
+        }),
+        openImage(stillSrc),
+    ]);
+    const images = allFrames(samples);
+    const ratio = ratioOf(images[0]!);
+    const still = createShrinker(image.naturalWidth, image.naturalHeight)(image);
+    const pool = createPool(signal);
+    try {
+        const { located } = await pool.run({ images, framing: { kind: 'whole', zoom: 1, dx: 0, dy: 0 }, ratio, still });
+        const likely = located && located.gain >= LIKELY_STILL;
+        return {
+            time: located ? FRAME / 2 + located.index * (samples.between ? FRAME : STEP) : null,
+            sure: Boolean(located && located.gain >= SURE_STILL),
+            framing: likely ? located.framing : null,
+            ratio, sheet: image.naturalWidth / image.naturalHeight, source: samples.url,
+        };
+    } finally {
+        pool.close();
+    }
 }
 
 const NOT_STARTED: SideProgress = { loaded: 0, received: 0, size: 0, read: 0, total: 0, blocked: false };

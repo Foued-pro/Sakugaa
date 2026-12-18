@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeftRight, ChevronLeft, ChevronRight, Columns2, Layers2, Pause, Play, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ClipPlayer, iconButton, SpeedPicker, type ClipPlayerHandle } from "@/components/clip-player";
 import { LEFT_OF_CUT, moveCut, Reveal, RIGHT_OF_CUT } from "@/components/reveal";
 import { SharedTimeline } from "@/components/shared-timeline";
@@ -9,7 +9,8 @@ import { HoldButton } from "@/components/hold-button";
 import { caption, Thumbnail, thumbnailClass } from "@/components/clip-thumbnail";
 import { NoMatchNote } from "@/components/no-match-note";
 import { MatchPreview, MatchProgressBar, showProgress } from "@/components/match-progress";
-import { matchClips, unlockVideos, type Match } from "@/lib/align";
+import { matchClips, matchStill, unlockVideos, type FoundStill, type Match } from "@/lib/align";
+import { knownPieces } from "@/lib/known-matches";
 import { hasExtra, placeFor } from "@/lib/pieces";
 import type { ClipVersion } from "@/app/type/sakugabooru";
 
@@ -46,8 +47,19 @@ interface SideProps {
     bare: boolean;
     /** Partie visible de ce côté, pour celui qui est posé au-dessus. */
     clip?: string | undefined;
+    /** Place d'un dessin fixe pour qu'il tombe exactement sur l'image de la vidéo. */
+    fit?: CSSProperties | undefined;
     /** Petit mot posé sur la vidéo. */
     note?: ReactNode;
+}
+
+const SCREEN = 16 / 9;
+/** Agrandit la feuille pour que sa partie filmée remplisse l'image de la vidéo. */
+function fitStill({ framing, ratio, sheet }: FoundStill): CSSProperties | undefined {
+    if (!framing) return undefined;
+    const width = Math.min(1, ratio / SCREEN) / framing.zoom * 100;
+    const height = width * SCREEN / sheet;
+    return { position: 'absolute', maxWidth: 'none', width: `${width}%`, height: `${height}%`, left: `${50 - (0.5 + framing.dx) * width}%`, top: `${50 - (0.5 + framing.dy) * height}%` };
 }
 
 const PHONE = '(max-width: 1023px)';
@@ -69,7 +81,7 @@ function ready(video: HTMLVideoElement): Promise<void> {
     });
 }
 
-function Side({ title, versions, selected, playable, onSelect, playerRef, searching, src, startTime, stacked, bare, clip, note }: SideProps) {
+function Side({ title, versions, selected, playable, onSelect, playerRef, searching, src, startTime, stacked, bare, clip, fit, note }: SideProps) {
     return (
         <section className={`min-w-0 ${stacked ? '[grid-area:1/1]' : ''}`} style={clip ? { clipPath: clip, zIndex: 1 } : undefined}>
             <h3 className={stacked ? 'sr-only' : 'flex items-baseline gap-2 mb-3 font-bold text-foreground'}>
@@ -93,8 +105,8 @@ function Side({ title, versions, selected, playable, onSelect, playerRef, search
                         bare={bare}
                     />
                 ) : (
-                    <a href={selected.imageSrc} target="_blank" rel="noopener noreferrer" title="Open the full image">
-                        <img src={selected.imageSrc} alt={`${selected.title}, ${caption(selected)}`} className="block w-full aspect-video object-contain" />
+                    <a href={selected.imageSrc} target="_blank" rel="noopener noreferrer" title="Open the full image" className="relative block aspect-video overflow-hidden">
+                        <img src={selected.imageSrc} alt={`${selected.title}, ${caption(selected)}`} className="block w-full aspect-video object-contain" style={stacked ? fit : undefined} />
                     </a>
                 )}
                 {note}
@@ -160,14 +172,24 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     /** Paire avec un GIF que ce navigateur ne sait pas lire comme une vidéo : il reste une image. */
     const [unreadable, setUnreadable] = useState('');
     const linked = Boolean(leftClip.movingSrc && rightClip.movingSrc) && unreadable !== pair;
-    const isPlayable = (clip: ClipVersion) => clip.isVideo || linked;
-    const found = match?.pair === pair ? match : null;
-    const searching = linked && !found;
+    /** Une vidéo d'un côté, un dessin fixe de l'autre. */
+    const withStill = Boolean(leftClip.movingSrc) !== Boolean(rightClip.movingSrc);
+    const stillPair = `${leftClip.id} ${rightClip.id}`;
+    const [stillMatch, setStillMatch] = useState<{ pair: string; result: FoundStill | null } | null>(null);
+    const stillFound = withStill && stillMatch?.pair === stillPair ? stillMatch : null;
+    const still = stillFound?.result ?? null;
+    const fit = still ? fitStill(still) : undefined;
+    const isPlayable = (clip: ClipVersion) => clip.isVideo || linked || (withStill && Boolean(clip.movingSrc) && Boolean(!stillFound || still));
+    const known = linked ? knownPieces(leftClip.movingSrc, rightClip.movingSrc) : null;
+    // L'adresse diffère de celle du lecteur de la page, sinon le navigateur fait attendre le deuxième chargement.
+    const found: Match | null = known ? { pieces: known, sources: [`${leftClip.movingSrc}?compare`, `${rightClip.movingSrc}?compare`] } : match?.pair === pair ? match : null;
+    const searching = (linked && !found) || (withStill && !stillFound);
     const pieces = found?.pieces ?? null;
     // Premier moment où les deux vidéos montrent la même chose.
     const startA = pieces ? Math.max(0, pieces[0]!.from, -pieces[0]!.offset) : 0;
     const startB = pieces ? startA + pieces[0]!.offset : 0;
-    const [leftSrc, rightSrc] = found?.sources ?? [leftClip.movingSrc, rightClip.movingSrc];
+    const [leftSrc, rightSrc] = found?.sources ?? [leftClip, rightClip].map(clip => (clip.movingSrc && still?.source) || clip.movingSrc) as [string, string];
+    const startTime = (start: number) => still?.time ?? MIDDLE_OF_FIRST_FRAME + start;
 
     const [gray, setGray] = useState(() => readGray());
     const changeGray = (value: boolean) => {
@@ -317,7 +339,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     }, [pause, placeAt, pieces]);
 
     useEffect(() => {
-        if (!linked) return;
+        if (!linked || known) return;
         const controller = new AbortController();
         const { signal } = controller;
         // Vidéo trop lourde ou indisponible : on lit l'original. L'adresse diffère de celle
@@ -334,7 +356,28 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                 else setUnreadable(pair);
             });
         return () => controller.abort();
-    }, [linked, leftClip, rightClip, pair]);
+    }, [linked, known, leftClip, rightClip, pair]);
+
+    useEffect(() => {
+        if (!withStill) return;
+        const controller = new AbortController();
+        const { signal } = controller;
+        const [moving, drawing] = leftClip.movingSrc ? [leftClip, rightClip] : [rightClip, leftClip];
+        matchStill(moving.movingSrc, drawing.imageSrc, signal, progress => {
+            setBlocked(progress.blocked ? pair : '');
+            showProgress(rootRef.current, progress);
+        })
+            .catch(() => null)
+            .then(result => { if (!signal.aborted) setStillMatch({ pair: stillPair, result }); });
+        return () => controller.abort();
+    }, [withStill, leftClip, rightClip, pair, stillPair]);
+
+    const showStill = () => {
+        const player = leftRef.current ?? rightRef.current;
+        if (!player || !still || still.time === null) return;
+        player.video.pause();
+        player.seek(still.time);
+    };
 
     const restart = () => {
         const [a, b] = [leftRef.current, rightRef.current];
@@ -428,8 +471,8 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
             )}
             </div>
             <div ref={stageRef} className={stacked ? `grid grid-cols-1 w-full max-w-[min(100%,124vh)] mx-auto mt-auto ${searching ? 'mb-auto' : ''}` : `grid grid-cols-1 lg:grid-cols-2 ${bare ? 'gap-3' : 'gap-6'} my-auto`}>
-                <Side title={left.title} versions={left.versions} selected={leftClip} playable={isPlayable(leftClip)} onSelect={choose(setLeftClip)} playerRef={leftRef} searching={searching} src={leftSrc} startTime={MIDDLE_OF_FIRST_FRAME + startA} stacked={stacked} bare={bare} clip={stacked && leftOnTop ? LEFT_OF_CUT : undefined} />
-                <Side title={right.title} versions={right.versions} selected={rightClip} playable={isPlayable(rightClip)} onSelect={choose(setRightClip)} playerRef={rightRef} searching={searching} src={rightSrc} startTime={MIDDLE_OF_FIRST_FRAME + startB} stacked={stacked} bare={bare} clip={stacked && !leftOnTop ? RIGHT_OF_CUT : undefined} note={pieces && pieces.length > 1 && <NoMatchNote left={leftRef} placeAt={placeAt} silent={stacked} gray={gray} />} />
+                <Side title={left.title} versions={left.versions} selected={leftClip} playable={isPlayable(leftClip)} onSelect={choose(setLeftClip)} playerRef={leftRef} searching={searching} src={leftSrc} startTime={startTime(startA)} fit={fit} stacked={stacked} bare={bare} clip={stacked && leftOnTop ? LEFT_OF_CUT : undefined} />
+                <Side title={right.title} versions={right.versions} selected={rightClip} playable={isPlayable(rightClip)} onSelect={choose(setRightClip)} playerRef={rightRef} searching={searching} src={rightSrc} startTime={startTime(startB)} fit={fit} stacked={stacked} bare={bare} clip={stacked && !leftOnTop ? RIGHT_OF_CUT : undefined} note={pieces && pieces.length > 1 && <NoMatchNote left={leftRef} placeAt={placeAt} silent={stacked} gray={gray} />} />
                 {stacked && !searching && (
                     <div className="relative z-[2] self-start [grid-area:1/1] aspect-video">
                         <Reveal box={stageRef} input={cutRef} left={left.title} right={right.title} />
@@ -457,18 +500,28 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                 </div>
             )}
 
-            {!linked && (
-                <p className="mt-6 text-sm text-center text-muted-foreground">
-                    {leftClip.movingSrc && rightClip.movingSrc ? 'Your browser can\'t line up this GIF with the video.' : 'This one is a still image, so there is nothing to play in sync.'}
-                </p>
+            {!linked && (!withStill || stillFound) && (
+                <div className="sticky bottom-0 z-10 mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+                    <p role="status" className="px-3 py-1 rounded-full bg-black/70 text-sm text-center text-muted-foreground">
+                        {still?.time != null ? (still.sure ? 'This is the matching frame.' : 'This is the closest frame we found. If it isn\'t the right one, move the video by hand.')
+                            : leftClip.movingSrc && rightClip.movingSrc ? 'Your browser can\'t line up this GIF with the video.'
+                                : withStill ? 'We couldn\'t find this drawing in the video.' : 'Both are still images, so there is nothing to play.'}
+                    </p>
+                    {still?.time != null && (
+                        <button type="button" onClick={showStill} className="btn-smooth inline-flex items-center gap-2 h-10 px-4 rounded-full border border-white/15 bg-surface-muted text-sm font-semibold text-foreground hover:border-white/35 touch-manipulation">
+                            <RotateCcw size={16} aria-hidden="true" />
+                            Back to this frame
+                        </button>
+                    )}
+                </div>
             )}
 
-            {linked && (
+            {(linked || searching) && (
                 <div className="sticky bottom-0 z-10 mt-6 flex flex-col items-center gap-2">
                     <p role="status" className={found && found.pieces === null ? 'px-3 py-1 rounded-full bg-black/70 text-sm text-center text-muted-foreground' : 'sr-only'}>
                         {found && (found.pieces === null ? 'No sure match. Line up both sides by hand.' : 'Matching frames found.')}
                     </p>
-                    {!found && blocked === pair ? (
+                    {searching && blocked === pair ? (
                         <div className="w-full max-w-md px-5 py-4 rounded-2xl bg-surface-muted border border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.6)] text-center">
                             <button type="button" onClick={() => { unlockVideos(); setBlocked(''); }} className="btn-smooth inline-flex items-center gap-2 px-6 py-3 rounded-full bg-foreground text-background text-sm font-semibold hover:bg-white touch-manipulation">
                                 <Play size={16} className="fill-current" aria-hidden="true" />
@@ -477,7 +530,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                             <p className="mt-2 text-xs text-muted-foreground">Your phone paused the videos, often because of Low Power Mode.</p>
                         </div>
                     ) : null}
-                    {!found ? <div className={blocked === pair ? 'hidden' : 'contents'}><MatchProgressBar key={pair} /></div> : <div role="group" aria-label="Both videos" className="flex items-center gap-1 p-1.5 rounded-full bg-surface-muted border border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
+                    {searching ? <div className={blocked === pair ? 'hidden' : 'contents'}><MatchProgressBar key={`${pair} ${stillPair}`} /></div> : <div role="group" aria-label="Both videos" className="flex items-center gap-1 p-1.5 rounded-full bg-surface-muted border border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
                         <span className="hidden sm:block pl-3 pr-1 text-sm font-semibold text-foreground">Both</span>
                         <HoldButton className={iconButton} onStep={repeated => step(-1, repeated)} aria-label="Previous frame on both" title="Previous frame on both (←)">
                             <ChevronLeft size={22} aria-hidden="true" />

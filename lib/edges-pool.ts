@@ -1,9 +1,4 @@
-import { describeAll, search, type Found } from '@/lib/edges';
-import type { Framing, Gray } from '@/lib/framing';
-
-/** Contours de ces images, et leur comparaison avec ceux de l'autre vidéo si « against » est donné. */
-export interface Job { images: Gray[]; framing: Framing; ratio: number; against?: Float32Array[] }
-export interface Answer { features: Float32Array[]; found?: Found | undefined }
+import { solve, type Answer, type Job } from '@/lib/edges-solve';
 
 const MAX_WORKERS = 6;
 
@@ -59,8 +54,7 @@ export function createPool(signal: AbortSignal) {
         signal.throwIfAborted();
         if (answer) return answer;
         await new Promise(resolve => setTimeout(resolve));
-        const features = describeAll(job.images, job.framing, job.ratio);
-        return { features, found: job.against && search(job.against, features) };
+        return solve(job);
     };
     return { run, close: () => { signal.removeEventListener('abort', close); close(); } };
 }
