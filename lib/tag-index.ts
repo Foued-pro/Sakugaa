@@ -5,7 +5,9 @@
  * noms des anime (« Attack on Titan », « AoT » pour shingeki_no_kyojin).
  */
 import { familyOf, seasonNumber, type AnimeParts } from '@/lib/anime-parts';
+import SHORT from '@/data/short-titles.json';
 import { nameKey } from '@/lib/name-key';
+import { shortTitle } from '@/lib/pretty-tag';
 import { askedSeason, isSeasonTag, seasonNames, seasonTag, type Season } from '@/lib/season';
 import { buildTypoIndex, closest, type TypoIndex } from '@/lib/typos';
 
@@ -76,6 +78,8 @@ export function buildIndex({ tags, aliases, names, parts = {} }: IndexFile): Tag
     };
     // Les noms d'abord : « demon slayer » mène à toute la série, pas à une seule saison.
     for (const [tag, list] of Object.entries(names)) for (const text of list) addOther(text, byName.get(tag));
+    // Les noms courts affichés se cherchent aussi, s'ils ne désignent pas déjà autre chose.
+    for (const [tag, text] of Object.entries(SHORT)) if (!byKey.has(nameKey(text))) addOther(text, byName.get(`${tag}_series`) ?? byName.get(tag));
     for (const [alias, target] of Object.entries(aliases)) addOther(alias, byName.get(target));
     for (const [word, target] of Object.entries(WORDS)) addOther(word, byName.get(target));
     // « fate_series » répond aussi à « fate », « nakamura yutaka » à « yutaka nakamura ».
@@ -167,6 +171,8 @@ const SHOWN_PARTS = 4;
 export function suggestParts(index: TagIndex, text: string, shown?: string): { parts: Suggestion[]; asked: boolean } {
     const words = nameKey(text).replace(/\b(?:season|saison|s) ?(\d{1,2})\b/g, 'season $1').replace(/\bsaison\b/g, 'season').split(' ').filter(Boolean);
     for (let size = words.length; size >= 0; size--) {
+        // « mushoku tensei season 2 » est aussi un nom connu : la saison reste à part.
+        if (words[size - 2] === 'season' && /^\d+$/.test(words[size - 1]!)) continue;
         const wanted = words.slice(size);
         const anime = size ? index.byKey.get(words.slice(0, size).join(' ')) : undefined;
         const tag = anime?.[1] === 's' ? anime[0] : size ? undefined : shown;
@@ -178,7 +184,7 @@ export function suggestParts(index: TagIndex, text: string, shown?: string): { p
                 const key = nameKey(name).split(' ');
                 return wanted.every(word => key.some(other => /^\d+$/.test(word) ? other === word : other.startsWith(word)));
             })
-            .map(([query, name, count]): Suggestion => ({ name: query, kind: 's', count, title: name.toLowerCase().includes(base) ? name.toLowerCase() : `${base} · ${name.toLowerCase()}` }));
+            .map(([query, name, count]): Suggestion => ({ name: query, kind: 's', count, title: name.toLowerCase().includes(base) || name.toLowerCase().startsWith(base.slice(0, 4)) ? name.toLowerCase() : `${base} · ${name.toLowerCase()}` }));
         if (parts.length) return { parts: wanted.length ? parts : parts.slice(0, SHOWN_PARTS), asked: wanted.length > 0 };
     }
     return { parts: [], asked: false };
@@ -195,7 +201,7 @@ export function suggestAll(index: TagIndex, text: string, allowed: (name: string
 }
 
 /** « -my_hero_academia » → « my hero academia » */
-export const label = (tag: string) => tag.replace(/^-/, '').replace(/^season:/, 'season ').replace(/_/g, ' ');
+export const label = (tag: string) => shortTitle(tag.replace(/^-/, ''))?.toLowerCase() ?? tag.replace(/^-/, '').replace(/^season:/, 'season ').replace(/_/g, ' ');
 
 export interface Understood {
     /** Étiquettes reconnues, un seul anime au plus. */

@@ -8,6 +8,7 @@ import { ReadyFrames, VISIBLE_CARDS } from '@/components/ready-frames';
 import { SeasonBar } from '@/components/season-bar';
 import { TagSearch } from '@/components/tag-search';
 import { TrackEmpty } from '@/components/page-views';
+import { FullTitle } from '@/components/full-title';
 import { EmptySearch } from '@/components/empty-search';
 import { animeHref, artistHref } from '@/lib/featured-artists';
 import { isSeasonTag, seasonOf } from '@/lib/season';
@@ -124,6 +125,7 @@ export default async function AnimationsPage({ searchParams }: PageProps) {
                             <h1 className="text-4xl md:text-6xl font-bold tracking-tight leading-[1.02]">
                                 {subject || 'Explore clips'}
                             </h1>
+                            {anime.length === 1 && <FullTitle tag={anime[0]!} />}
                         </div>
                         <TagSearch tags={tags} hint={<>Add a season to an anime: <span className="text-foreground">attack on titan s2</span></>} />
                     </div>

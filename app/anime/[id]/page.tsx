@@ -3,7 +3,9 @@ import { notFound } from 'next/navigation';
 import { BackLink } from '@/components/back-link';
 import { CONTAINER } from '@/components/card-grid';
 import { isPlainList, parseListState, TagClips } from '@/components/tag-clips';
+import { FullTitle } from '@/components/full-title';
 import { animeHref, animeName } from '@/lib/featured-artists';
+import { fullTitle } from '@/lib/pretty-tag';
 import { getClips, resolveAnime } from '@/lib/sakuga';
 
 export const dynamic = 'force-dynamic';
@@ -17,10 +19,11 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     const resolved = await resolveAnime((await params).id);
     if (!resolved) return { title: 'Anime not found', robots: { index: false } };
     const name = animeName(resolved.tag);
+    const full = fullTitle(resolved.tag);
     const state = parseListState(await searchParams);
     return {
         title: `${name} sakuga: best animation cuts` + (state.page > 1 ? `, page ${state.page}` : ''),
-        description: `The best animation cuts from ${name}, with their animators. Watch them frame by frame and next to their key animation.`,
+        description: `The best animation cuts from ${name}${full ? ` (${full})` : ''}, with their animators. Watch them frame by frame and next to their key animation.`,
         alternates: { canonical: animeHref(resolved.tag) },
         ...(isPlainList(state) ? {} : { robots: { index: false, follow: true } }),
     };
@@ -40,7 +43,7 @@ export default async function AnimeSeriesPage({ params, searchParams }: PageProp
             <div className={`${CONTAINER} pt-32 pb-20`}>
                 <BackLink href="/anime">All anime</BackLink>
                 <div className="mt-8">
-                    <TagClips tag={tag} title={animeName(tag)} basePath={animeHref(tag)} state={state} />
+                    <TagClips tag={tag} title={animeName(tag)} subtitle={<FullTitle tag={tag} />} basePath={animeHref(tag)} state={state} />
                 </div>
             </div>
         </main>

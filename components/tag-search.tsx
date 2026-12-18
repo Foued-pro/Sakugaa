@@ -74,7 +74,7 @@ export function TagSearch({ tags, basePath = '/animations', param = 'search', ke
         const shown = own ?? tags.find(tag => index.byName.get(tag)?.[1] === 's');
         const onlySeason = shown && askedSeason(nameKey(text))?.rest === '';
         const root = shown && (familyOf(index.parts, shown)?.root ?? shown);
-        const found = understand(index, onlySeason ? `${label(root!)} ${text}` : text, picked);
+        const found = understand(index, onlySeason ? `${root!.replace(/_/g, ' ')} ${text}` : text, picked);
         const { tags: typed, missed, otherAnime } = found;
         // Le texte tapé, même quand une suggestion a été choisie.
         trackSearch(value.trim() || text, typed);
@@ -238,7 +238,7 @@ export function SuggestionList({ id, suggestions, selected, onPick }: { id: stri
                 >
                     <span className="min-w-0 flex-1 truncate">
                         {title ?? label(name)}
-                        {via && <span className="ml-1.5 text-xs text-muted-foreground">({label(via)})</span>}
+                        {via && !(title ?? label(name)).includes(label(via).toLowerCase()) && <span className="ml-1.5 text-xs text-muted-foreground">({label(via)})</span>}
                     </span>
                     <span className="shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{KIND_LABEL[kind]}</span>
                     <span className="shrink-0 w-16 text-right text-xs tabular-nums text-muted-foreground">{count.toLocaleString('en-US')}</span>
