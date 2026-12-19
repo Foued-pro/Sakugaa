@@ -10,7 +10,7 @@ import { allowed, type AccountEnv, type Database } from './env';
 import { fail, json, readJson } from './http';
 
 const ROUTE = /^\/api\/match(\/feedback)?$/;
-const MAX_BODY = 80_000;
+const MAX_BODY = 400_000;
 /** Part des ouvertures où un visiteur refait la recherche, pour vérifier un calage déjà accepté. */
 const RECHECK = 0.05;
 /** Propositions gardées au plus pour une paire. */

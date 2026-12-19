@@ -1,11 +1,14 @@
 /** Petites images en gris, et façons de cadrer un dessin pour le comparer à l'animation. */
 export const W = 96;
 export const H = 54;
-const SIZE = W * H;
+/** Taille de la petite image préparée. */
+export interface Grid { width: number; height: number }
+const COARSE: Grid = { width: W, height: H };
 
 /** Image entière, sans bandes noires. */
 export interface Gray {
-    data: Float32Array;
+    /** De 0 à 1, ou de 0 à 255 pour les images fines, qui prennent ainsi quatre fois moins de place. */
+    data: Float32Array | Uint8Array;
     width: number;
     height: number;
 }
@@ -26,16 +29,17 @@ export interface Framing {
 }
 
 /** Place d'une image de ce format au milieu de la grille. */
-export function fitRect(ratio: number): Rect {
+export function fitRect(ratio: number, { width: W, height: H } = COARSE): Rect {
     const width = Math.min(W, H * ratio);
     const height = width / ratio;
     return { x: (W - width) / 2, y: (H - height) / 2, width, height };
 }
 
 /** Dessine la partie « from » de l'image dans la partie « to » de la grille ; le reste est noir. */
-function draw(image: Gray, from: Rect, to: Rect): Float32Array {
+function draw(image: Gray, from: Rect, to: Rect, { width: W, height: H } = COARSE): Float32Array {
     const { data, width, height } = image;
-    const output = new Float32Array(SIZE);
+    const output = new Float32Array(W * H);
+    const unit = data instanceof Uint8Array ? 1 / 255 : 1;
     const clamp = (value: number, max: number) => Math.min(max, Math.max(0, value));
     for (let y = 0; y < H; y++) {
         const v = (y + 0.5 - to.y) / to.height;
@@ -53,7 +57,7 @@ function draw(image: Gray, from: Rect, to: Rect): Float32Array {
             const partX = sourceX - left;
             const above = data[top * width + left]! * (1 - partX) + data[top * width + right]! * partX;
             const below = data[bottom * width + left]! * (1 - partX) + data[bottom * width + right]! * partX;
-            output[y * W + x] = above * (1 - partY) + below * partY;
+            output[y * W + x] = (above * (1 - partY) + below * partY) * unit;
         }
     }
     return output;
@@ -62,9 +66,9 @@ function draw(image: Gray, from: Rect, to: Rect): Float32Array {
 /** L'image entière, étirée à cette place. */
 export const stretch = (image: Gray, to: Rect) => draw(image, { x: 0, y: 0, width: image.width, height: image.height }, to);
 
-function zoomIn(image: Float32Array, zoom: number): Float32Array {
+function zoomIn(image: Float32Array, zoom: number, { width: W, height: H } = COARSE): Float32Array {
     if (zoom === 1) return image;
-    const output = new Float32Array(SIZE);
+    const output = new Float32Array(W * H);
     for (let y = 0; y < H; y++) {
         const fromY = Math.floor((H * (1 - zoom)) / 2 + (y + 0.5) * zoom);
         for (let x = 0; x < W; x++) output[y * W + x] = image[fromY * W + Math.floor((W * (1 - zoom)) / 2 + (x + 0.5) * zoom)]!;
@@ -75,12 +79,12 @@ function zoomIn(image: Float32Array, zoom: number): Float32Array {
 export const ratioOf = (image: Gray) => image.width / image.height;
 
 /** L'image cadrée, prête à comparer à une animation de format « ratio ». */
-export function frameImage(image: Gray, { kind, zoom, dx, dy }: Framing, ratio: number): Float32Array {
+export function frameImage(image: Gray, { kind, zoom, dx, dy }: Framing, ratio: number, grid = COARSE): Float32Array {
     const { width, height } = image;
-    if (kind === 'whole') return zoomIn(draw(image, { x: 0, y: 0, width, height }, fitRect(width / height)), zoom);
+    if (kind === 'whole') return zoomIn(draw(image, { x: 0, y: 0, width, height }, fitRect(width / height, grid), grid), zoom, grid);
     const cropWidth = width * zoom;
     const cropHeight = cropWidth / ratio;
-    return draw(image, { x: width * (0.5 + dx) - cropWidth / 2, y: height * (0.5 + dy) - cropHeight / 2, width: cropWidth, height: cropHeight }, fitRect(ratio));
+    return draw(image, { x: width * (0.5 + dx) - cropWidth / 2, y: height * (0.5 + dy) - cropHeight / 2, width: cropWidth, height: cropHeight }, fitRect(ratio, grid), grid);
 }
 
 const whole = (zoom: number): Framing => ({ kind: 'whole', zoom, dx: 0, dy: 0 });

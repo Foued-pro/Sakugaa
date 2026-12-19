@@ -46,15 +46,15 @@ export function createPool(signal: AbortSignal) {
         worker.postMessage(job);
     });
 
-    const run = async (job: Job): Promise<Answer> => {
+    const run = async <J extends Job>(job: J): Promise<Answer<J>> => {
         const worker = await borrow();
         const answer = worker && await ask(worker, job);
         if (worker && answer) idle.push(worker);
         if (broken) queue.splice(0).forEach(wake => wake()); else queue.shift()?.();
         signal.throwIfAborted();
-        if (answer) return answer;
+        if (answer) return answer as Answer<J>;
         await new Promise(resolve => setTimeout(resolve));
-        return solve(job);
+        return solve(job) as Answer<J>;
     };
     return { run, close: () => { signal.removeEventListener('abort', close); close(); } };
 }

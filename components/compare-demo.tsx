@@ -5,11 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { shouldSaveData } from "@/components/clip-preview";
 import { LinkPending } from "@/components/link-pending";
 import { knownPieces } from "@/lib/known-matches";
-import { catchUp, placeFor, RESEEK } from "@/lib/pieces";
+import { paceTo, placeFor, RESEEK } from "@/lib/pieces";
 
 const HALF_FRAME = 1001 / 48000;
-/** Écart sans importance, en secondes. */
-const DRIFT = 0.004;
 
 interface DemoSide { label: string; src: string; /** Image montrée en attendant. */ poster: string }
 interface CompareDemoProps { href: string; title: string; left: DemoSide; right: DemoSide }
@@ -53,7 +51,7 @@ export function CompareDemo({ href, title, left, right }: CompareDemoProps) {
             const { time } = placeFor(pieces, a.currentTime);
             const drift = b.currentTime - time;
             if (Math.abs(drift) > RESEEK) b.currentTime = time;
-            else b.playbackRate = Math.abs(drift) < DRIFT ? 1 : catchUp(1, drift);
+            else b.playbackRate = paceTo(pieces, a.currentTime, b.currentTime, 1);
         };
         const update = () => {
             cancelAnimationFrame(request);

@@ -1,17 +1,20 @@
 /** Calages gardés sur le serveur : leur forme, leur contrôle, et quand deux résultats disent la même chose. */
 import type { Framing } from './framing';
-import type { Piece } from './pieces';
+import { momentIn, type Piece } from './pieces';
 
 /** À augmenter quand la recherche change : les anciens résultats sont refaits, sauf ceux vérifiés à la main. */
-export const MATCH_VERSION = 3;
+export const MATCH_VERSION = 5;
 
 interface StillRecord { time: number | null; sure: boolean; framing: Framing | null; ratio: number; sheet: number }
 /** Deux vidéos (« pieces », null sans calage sûr), ou une vidéo et un dessin fixe (« still »). */
-export type MatchRecord = { pieces: Piece[] | null } | { still: StillRecord };
+export type MatchRecord = { pieces: Piece[] | null; /** Images par seconde des deux vidéos. */ fps?: Rates | undefined } | { still: StillRecord };
+export type Rates = [number, number];
 
 const FRAME = 1001 / 24000;
 const MAX_SECONDS = 36_000;
-const MAX_PIECES = 400;
+const MAX_PIECES = 3000;
+const MAX_RATE = 8;
+const MAX_FPS = 240;
 /** Écart accepté entre deux navigateurs, et part des moments où il doit être respecté. */
 const SAME_OFFSET = 1.2 * FRAME;
 const SAME_SHARE = 0.95;
@@ -33,10 +36,11 @@ const tidy = (value: number) => Math.round(value * 1e6) / 1e6;
 const object = (value: unknown) => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : null);
 
 function parsePiece(value: unknown): Piece | null {
-    const { from, to, offset, earliest, latest } = object(value) ?? {};
+    const { from, to, offset, rate, earliest, latest } = object(value) ?? {};
     if (!within(from, 0, MAX_SECONDS) || !within(to, from, MAX_SECONDS) || !within(offset, -MAX_SECONDS, MAX_SECONDS)) return null;
     return {
         from: tidy(from), to: tidy(to), offset: tidy(offset),
+        ...(within(rate, 0, MAX_RATE) && rate !== 1 && { rate: tidy(rate) }),
         ...(within(earliest, 0, MAX_SECONDS) && { earliest: tidy(earliest) }),
         ...(within(latest, 0, MAX_SECONDS) && { latest: tidy(latest) }),
     };
@@ -64,7 +68,8 @@ export function parseRecord(value: unknown): MatchRecord | undefined {
         const still = parseStill(body.still);
         return still ? { still } : undefined;
     }
-    if (body.pieces === null) return { pieces: null };
+    const fps = Array.isArray(body.fps) && body.fps.length === 2 && body.fps.every(value => within(value, 1, MAX_FPS)) ? { fps: body.fps.map(tidy) as Rates } : {};
+    if (body.pieces === null) return { pieces: null, ...fps };
     if (!Array.isArray(body.pieces) || !body.pieces.length || body.pieces.length > MAX_PIECES) return undefined;
     const pieces: Piece[] = [];
     for (const item of body.pieces) {
@@ -73,15 +78,18 @@ export function parseRecord(value: unknown): MatchRecord | undefined {
         if (!piece || (last && piece.from < last.from)) return undefined;
         pieces.push(piece);
     }
-    return { pieces };
+    return { pieces, ...fps };
 }
 
 /** Un passage peut aller « jusqu'à l'infini », ce que le JSON ne sait pas écrire. */
-export const recordOf = (pieces: Piece[] | null): MatchRecord => ({ pieces: pieces && pieces.map(piece => ({ ...piece, to: Math.min(piece.to, MAX_SECONDS) })) });
+export const recordOf = (pieces: Piece[] | null, fps?: Rates): MatchRecord => ({ ...(fps && { fps }), pieces: pieces && pieces.map(piece => ({ ...piece, to: Math.min(piece.to, MAX_SECONDS) })) });
 
 const close = (a: number, b: number, gap: number) => Math.abs(a - b) <= gap;
 
-const offsetAt = (pieces: Piece[], time: number) => pieces.findLast(piece => piece.from <= time && time <= piece.to)?.offset;
+const momentAt = (pieces: Piece[], time: number) => {
+    const piece = pieces.findLast(item => item.from <= time && time <= item.to);
+    return piece && momentIn(piece, time);
+};
 
 export function sameRecord(a: MatchRecord, b: MatchRecord): boolean {
     if ('still' in a || 'still' in b) {
@@ -94,7 +102,7 @@ export function sameRecord(a: MatchRecord, b: MatchRecord): boolean {
     const end = Math.min(MAX_COMPARED, Math.max(first.at(-1)!.to, second.at(-1)!.to));
     let [seen, same] = [0, 0];
     for (let time = 0; time <= end; time += SAMPLE) {
-        const [x, y] = [offsetAt(first, time), offsetAt(second, time)];
+        const [x, y] = [momentAt(first, time), momentAt(second, time)];
         if (x === undefined && y === undefined) continue;
         seen++;
         if (x !== undefined && y !== undefined && close(x, y, SAME_OFFSET)) same++;

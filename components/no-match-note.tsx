@@ -4,6 +4,9 @@ import { useEffect, useRef, type RefObject } from "react";
 import type { ClipPlayerHandle } from "@/components/clip-player";
 import type { Place } from "@/lib/pieces";
 
+/** Durée minimale pour avoir le temps de lire, en secondes. */
+const READABLE = 0.5;
+
 interface NoMatchNoteProps {
     left: RefObject<ClipPlayerHandle | null>;
     placeAt: (time: number) => Place | null;
@@ -14,8 +17,8 @@ interface NoMatchNoteProps {
 }
 
 /**
- * Quand la vidéo de droite attend, dit pourquoi. Si le passage n'existe que dans celle de
- * gauche, elle passe en noir et blanc pour qu'on le voie tout de suite.
+ * Quand une image de gauche n'a pas d'équivalent, la vidéo de droite attend : on dit pourquoi,
+ * et celle de gauche passe en noir et blanc pour qu'on le voie tout de suite.
  */
 export function NoMatchNote({ left, placeAt, silent, gray }: NoMatchNoteProps) {
     const ref = useRef<HTMLParagraphElement>(null);
@@ -29,10 +32,9 @@ export function NoMatchNote({ left, placeAt, silent, gray }: NoMatchNoteProps) {
             if (!a || !note) return;
             video = a.video;
             const place = placeAt(a.time());
-            note.hidden = silent || !place?.held;
-            note.textContent = place?.extra ? 'Not in this version' : 'No match for this part';
-            video.style.transition = 'filter 200ms';
-            video.style.filter = gray && place?.extra ? 'grayscale(1)' : '';
+            // Pendant la lecture, un mot affiché le temps d'une image ne ferait que clignoter.
+            note.hidden = silent || !place?.held || (!video.paused && place.gap < READABLE);
+            video.style.filter = gray && place?.held ? 'grayscale(1)' : '';
         };
         request = requestAnimationFrame(update);
         return () => {
@@ -41,5 +43,5 @@ export function NoMatchNote({ left, placeAt, silent, gray }: NoMatchNoteProps) {
         };
     }, [left, placeAt, silent, gray]);
 
-    return <p ref={ref} hidden className="absolute top-3 right-3 z-10 px-3 py-1 rounded-full bg-black/75 text-xs font-medium text-foreground pointer-events-none" />;
+    return <p ref={ref} hidden className="absolute top-3 right-3 z-10 px-3 py-1 rounded-full bg-black/75 text-xs font-medium text-foreground pointer-events-none">Not in this version</p>;
 }

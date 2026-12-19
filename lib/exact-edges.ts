@@ -3,6 +3,8 @@
  * commun aux deux vidéos. Les numéros d'image commencent à zéro.
  */
 
+export const FRAME = 1001 / 24000;
+
 /** Images « first » à « last » de « a » ; « shift » les mène à celles de « b ». */
 export interface Passage {
     first: number;

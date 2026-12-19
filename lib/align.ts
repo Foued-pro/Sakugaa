@@ -11,11 +11,12 @@ import { gifToVideo } from '@/lib/gif-video';
 import { receive, type Incoming } from '@/lib/incoming';
 import { describe, MIN_OVERLAP, similarity } from '@/lib/edges';
 import { createPool } from '@/lib/edges-pool';
-import { exactEdges, type Alike, type Frames, type Passage } from '@/lib/exact-edges';
-import { followPace } from '@/lib/pace';
+import { exactEdges, FRAME, type Alike, type Frames, type Passage } from '@/lib/exact-edges';
+import { exactPoses, type Film } from '@/lib/exact-poses';
 import { joinPieces, type Piece } from '@/lib/pieces';
+import type { Rates } from '@/lib/match-record';
+import { FINE } from '@/lib/poses';
 
-const FRAME = 1001 / 24000;
 /** Une image sur deux suffit pour la recherche ; le réglage final se fait à l'image près. */
 const STEP = 2 * FRAME;
 const MAX_SAMPLES = 1800;
@@ -59,6 +60,8 @@ interface Samples {
     images: Gray[];
     /** Images intermédiaires (« between[i] » suit « images[i] »), quand la vidéo a été décodée d'une traite. */
     between?: Gray[];
+    /** Toutes ses images, plus fines et à sa vraie cadence : pour trouver le dessin exact. */
+    film?: Film;
     /** Lecteur de secours, quand elle ne peut pas l'être. */
     video?: HTMLVideoElement;
 }
@@ -142,10 +145,10 @@ function close(video: HTMLVideoElement) {
 }
 
 /** Réduit une image à une petite version en gris, dans son propre format. */
-function createShrinker(videoWidth: number, videoHeight: number) {
+function createShrinker(videoWidth: number, videoHeight: number, scale = 1) {
     const canvas = document.createElement('canvas');
-    const width = canvas.width = W;
-    const height = canvas.height = Math.max(8, Math.min(2 * W, Math.round((W * videoHeight) / videoWidth)));
+    const width = canvas.width = W * scale;
+    const height = canvas.height = scale * Math.max(8, Math.min(2 * W, Math.round((W * videoHeight) / videoWidth)));
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) throw new Error('Canvas indisponible');
     context.imageSmoothingQuality = 'high';
@@ -157,6 +160,20 @@ function createShrinker(videoWidth: number, videoHeight: number) {
         for (let i = 0; i < gray.length; i++) gray[i] = (data[4 * i]! * 0.3 + data[4 * i + 1]! * 0.59 + data[4 * i + 2]! * 0.11) / 255;
         return { data: gray, width, height };
     };
+}
+
+const toBytes = ({ data, width, height }: Gray): Gray => ({ data: Uint8Array.from(data, value => Math.round(value * 255)), width, height });
+
+/** Version deux fois plus petite, pour la première recherche. */
+function halve({ data, width, height }: Gray): Gray {
+    const half = new Float32Array((width * height) / 4);
+    for (let y = 0, at = 0; y < height; y += 2) {
+        for (let x = 0; x < width; x += 2, at++) {
+            const i = y * width + x;
+            half[at] = (data[i]! + data[i + 1]! + data[i + width]! + data[i + width + 1]!) / 4;
+        }
+    }
+    return { data: half, width: width / 2, height: height / 2 };
 }
 
 function createReader(video: HTMLVideoElement, signal: AbortSignal) {
@@ -171,23 +188,32 @@ function createReader(video: HTMLVideoElement, signal: AbortSignal) {
 }
 
 const countOf = (duration: number) => Math.min(MAX_SAMPLES, Math.ceil((duration - FRAME / 2) / STEP));
+/** Images gardées à la vraie cadence : deux minutes à 60 images par seconde. */
+const MAX_FILM = 7200;
 /** Une image montrée sur ce nombre : les dessiner toutes ralentirait la lecture. */
 const SHOWN_EVERY = 6;
 
 /** Toutes les images d'un coup ; null si le navigateur ne sait pas décoder cette vidéo. */
-async function decodeSamples(source: Pick<Incoming, 'file' | 'ready' | 'index'>, signal: AbortSignal, report: Report): Promise<Pick<Samples, 'images' | 'between'> | null> {
+async function decodeSamples(source: Pick<Incoming, 'file' | 'ready' | 'index'>, signal: AbortSignal, report: Report): Promise<Pick<Samples, 'images' | 'between' | 'film'> | null> {
     const all: Gray[] = [];
     let shrink: ((picture: Picture) => Gray) | undefined;
-    const complete = await decodeFrames(source, duration => {
+    let film: Film = { images: [], starts: [] };
+    const complete = await decodeFrames(source, (duration, starts) => {
+        film = { images: [], starts: [...starts, Math.max(duration, starts.at(-1)! + FRAME / 2)] };
         const total = countOf(duration);
         report({ total });
         return Array.from({ length: total * 2 }, (_, i) => FRAME / 2 + i * FRAME);
-    }, signal, (frame, index) => {
-        shrink ??= createShrinker(frame.displayWidth, frame.displayHeight);
-        all[index] = shrink(frame);
-        report({ read: (index + 1) >> 1 }, index % SHOWN_EVERY ? undefined : frame);
+    }, signal, (frame, indexes, order) => {
+        shrink ??= createShrinker(frame.displayWidth, frame.displayHeight, FINE.width / W);
+        const picture = shrink(frame);
+        if (order < MAX_FILM) film.images[order] = toBytes(picture);
+        const small = indexes.length ? halve(picture) : undefined;
+        for (const index of indexes) all[index] = small!;
+        const last = indexes.at(-1);
+        if (last !== undefined) report({ read: (last + 1) >> 1 }, order % SHOWN_EVERY ? undefined : frame);
     });
-    return complete ? { images: all.filter((_, i) => i % 2 === 0), between: all.filter((_, i) => i % 2 === 1) } : null;
+    film.starts.length = Math.min(film.starts.length, film.images.length + 1);
+    return complete ? { film, images: all.filter((_, i) => i % 2 === 0), between: all.filter((_, i) => i % 2 === 1) } : null;
 }
 
 async function readSamples(src: string, signal: AbortSignal, report: Report): Promise<Samples> {
@@ -244,6 +270,8 @@ async function readSamples(src: string, signal: AbortSignal, report: Report): Pr
 export interface Match {
     /** Calage, passage par passage ; null s'il n'est pas sûr. */
     pieces: Piece[] | null;
+    /** Images par seconde des deux vidéos, si on les a toutes lues. */
+    fps?: Rates | undefined;
     /** Les deux vidéos déjà téléchargées, à lire directement. */
     sources: [string, string];
 }
@@ -251,7 +279,13 @@ export interface Match {
 export async function matchClips(srcA: string, srcB: string, signal: AbortSignal, onProgress: (progress: MatchProgress) => void): Promise<Match> {
     const { a, b } = await readBoth(srcA, srcB, signal, onProgress);
     const pieces = await findPieces(a, b, signal, onProgress).catch(() => null);
-    return { pieces, sources: [a.url, b.url] };
+    return { pieces, sources: [a.url, b.url], ...(a.film && b.film && { fps: [fpsOf(a.film), fpsOf(b.film)] }) };
+}
+
+/** Cadence la plus courante : une image tenue plus longtemps ne doit pas la fausser. */
+function fpsOf({ starts }: Film): number {
+    const gaps = starts.slice(1).map((start, index) => start - starts[index]!).sort((x, y) => x - y);
+    return 1 / (gaps[gaps.length >> 1] || FRAME);
 }
 
 export interface FoundStill {
@@ -415,16 +449,11 @@ async function findWith(run: ReturnType<typeof createPool>['run'], a: Samples, b
             }
             return count > 0 && sum / count > MIN_ALIKE;
         };
-        const [everyA, everyB] = [allFrames(a), allFrames(b)];
-        const exact = snap ? passages : await (async () => {
-            const edges = exactEdges(passages, framesOf(everyA), framesOf(everyB), alike);
-            const zooms = [...new Set(shots.map(shot => shot.zoom))];
-            const [fullA, ...fullB] = await Promise.all([
-                run({ images: everyA, framing: { kind: 'whole', zoom: 1, dx: 0, dy: 0 }, ratio }),
-                ...zooms.map(zoom => run({ images: everyB, framing: framings[zoom]!, ratio })),
-            ]);
-            return followPace(edges, fullA!.features, new Map(zooms.map((zoom, index) => [zoom, fullB[index]!.features])));
-        })();
+        const exact = snap ? passages : exactEdges(passages, framesOf(allFrames(a)), framesOf(allFrames(b)), alike);
+        if (a.film && b.film) {
+            const pieces = await exactPoses(exact, a.film, b.film, framings, ratio, { describe: run, score: run });
+            if (pieces.length) return pieces;
+        }
         return joinPieces(exact.map(({ first, last, shift, strayStart, strayEnd }) => {
             const piece: Piece = { from: first * FRAME, to: (last + 1) * FRAME, offset: shift * FRAME };
             if (strayStart) piece.earliest = (first + shift + 1.5) * FRAME;
@@ -432,7 +461,14 @@ async function findWith(run: ReturnType<typeof createPool>['run'], a: Samples, b
             return piece;
         }));
     }
-    return single && [{ from: 0, to: Infinity, offset: await refine(featuresA, b, single, framings[single.zoom]!, ratio, signal) }];
+    if (!single) return null;
+    const offset = await refine(featuresA, b, single, framings[single.zoom]!, ratio, signal);
+    if (a.film && b.film) {
+        const whole: Passage = { first: single.first * 2, last: single.last * 2 + 1, shift: Math.round(offset / FRAME), zoom: single.zoom };
+        const pieces = await exactPoses([whole], a.film, b.film, framings, ratio, { describe: run, score: run });
+        if (pieces.length) return pieces;
+    }
+    return [{ from: 0, to: Infinity, offset }];
 }
 
 /** Toutes les images dans l'ordre. */

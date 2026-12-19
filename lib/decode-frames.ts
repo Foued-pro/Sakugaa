@@ -7,30 +7,36 @@ const STALL_MS = 8000;
 
 type Source = Pick<Incoming, 'file' | 'ready' | 'index'>;
 type Track = NonNullable<ReturnType<typeof videoSamples>>;
-type OnFrame = (frame: VideoFrame, index: number) => void;
+/** « indexes » : les moments demandés que cette image couvre ; « order » : son rang dans la vidéo. */
+type OnFrame = (frame: VideoFrame, indexes: number[], order: number) => void;
+/** Moments demandés, d'après la durée et le début de chaque image. */
+type Plan = (duration: number, starts: number[]) => number[];
 
 /**
  * Lit une vidéo d'une traite, sans se déplacer image par image dans un lecteur : environ
- * dix fois plus rapide. Appelle `onFrame` pour chaque moment de `times` (croissants, en secondes).
+ * dix fois plus rapide. Appelle `onFrame` pour chaque image, dans l'ordre, avec les moments demandés
+ * (croissants, en secondes) qu'elle couvre.
  * Commence dès que l'index est là, sans attendre la fin du téléchargement.
  * Renvoie false si ce navigateur ou cette vidéo ne le permet pas.
  */
-export async function decodeFrames(source: Source, timesFor: (duration: number) => number[], signal: AbortSignal, onFrame: OnFrame): Promise<boolean> {
+export async function decodeFrames(source: Source, plan: Plan, signal: AbortSignal, onFrame: OnFrame): Promise<boolean> {
     if (typeof VideoDecoder === 'undefined') return false;
     await source.index();
     const track = videoSamples(source.file);
     if (!track) return false;
     // La carte graphique refuse certains fichiers un peu abîmés, que le décodeur logiciel lit très bien.
-    return await decodeTrack(source, track, track.config, timesFor(track.duration), signal, onFrame)
-        || decodeTrack(source, track, { ...track.config, hardwareAcceleration: 'prefer-software' }, timesFor(track.duration), signal, onFrame);
+    return await decodeTrack(source, track, track.config, plan, signal, onFrame)
+        || decodeTrack(source, track, { ...track.config, hardwareAcceleration: 'prefer-software' }, plan, signal, onFrame);
 }
 
-async function decodeTrack({ file, ready }: Source, track: Track, config: VideoDecoderConfig, times: number[], signal: AbortSignal, onFrame: OnFrame): Promise<boolean> {
+async function decodeTrack({ file, ready }: Source, track: Track, config: VideoDecoderConfig, plan: Plan, signal: AbortSignal, onFrame: OnFrame): Promise<boolean> {
     if (!(await VideoDecoder.isConfigSupported(config).catch(() => null))?.supported) return false;
     signal.throwIfAborted();
 
     const stamp = (time: number) => Math.round(time * 1e6);
     const shown = [...new Set(track.samples.map(({ time }) => stamp(time)))].sort((a, b) => a - b);
+    const times = plan(track.duration, shown.map(value => value / 1e6));
+    const orders = new Map(shown.map((value, order) => [value, order]));
     // Chaque moment appartient à la dernière image affichée avant lui.
     const wanted = new Map<number, number[]>();
     let at = 0;
@@ -45,9 +51,13 @@ async function decodeTrack({ file, ready }: Source, track: Track, config: VideoD
     const decoder = new VideoDecoder({
         output: frame => {
             try {
-                for (const index of signal.aborted ? [] : wanted.get(frame.timestamp) ?? []) { onFrame(frame, index); done++; }
+                const order = orders.get(frame.timestamp);
+                if (signal.aborted || order === undefined) return;
+                const indexes = wanted.get(frame.timestamp) ?? [];
+                onFrame(frame, indexes, order);
+                done += indexes.length;
                 // Certains fichiers ont deux images au même moment.
-                wanted.delete(frame.timestamp);
+                orders.delete(frame.timestamp);
             } catch (error) {
                 failure ??= error;
             } finally {
