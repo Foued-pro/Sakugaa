@@ -20,7 +20,7 @@ import { FINE } from '@/lib/poses';
 /** Une image sur deux suffit pour la recherche ; le réglage final se fait à l'image près. */
 const STEP = 2 * FRAME;
 const MAX_SAMPLES = 1800;
-const MAX_BYTES = 120_000_000;
+export const MAX_BYTES = 120_000_000;
 const SEEK_TIMEOUT_MS = 4000;
 
 /** Plus serré, un seul décalage pour toute la vidéo n'est plus assez sûr. */
@@ -57,6 +57,7 @@ type Report = (change: Partial<SideProgress>, picture?: Picture) => void;
 interface Samples {
     /** Adresse de la vidéo téléchargée. */
     url: string;
+    blob: Blob;
     images: Gray[];
     /** Images intermédiaires (« between[i] » suit « images[i] »), quand la vidéo a été décodée d'une traite. */
     between?: Gray[];
@@ -69,6 +70,12 @@ interface Samples {
 /** Derniers clips lus : changer de version d'un seul côté ne relit pas l'autre. */
 const recent = new Map<string, Samples>();
 const MAX_RECENT = 3;
+
+/** Contenu d'une vidéo déjà téléchargée, d'après l'adresse donnée au lecteur ; null sinon. */
+export async function downloaded(url: string): Promise<Uint8Array<ArrayBuffer> | null> {
+    const samples = [...recent.values()].find(known => known.url === url);
+    return samples ? new Uint8Array(await samples.blob.arrayBuffer()) : null;
+}
 
 /** Lancements refusés, à refaire au prochain toucher de l'utilisateur. */
 const waiting = new Set<() => void>();
@@ -234,12 +241,13 @@ async function readSamples(src: string, signal: AbortSignal, report: Report): Pr
     }
     const decoded = await decodeSamples(source, signal, report);
     await incoming.complete;
-    const url = URL.createObjectURL(new Blob([source.file], { type: 'video/mp4' }));
+    const blob = new Blob([source.file], { type: 'video/mp4' });
+    const url = URL.createObjectURL(blob);
     let video: HTMLVideoElement | undefined;
     try {
         let samples: Samples;
         if (decoded) {
-            samples = { url, ...decoded };
+            samples = { url, blob, ...decoded };
         } else {
             video = await openVideo(url, signal, report);
             const read = createReader(video, signal);
@@ -250,7 +258,7 @@ async function readSamples(src: string, signal: AbortSignal, report: Report): Pr
                 images.push(await read(FRAME / 2 + images.length * STEP));
                 report({ read: images.length }, video);
             }
-            samples = { url, images, video };
+            samples = { url, blob, images, video };
         }
         recent.set(src, samples);
         for (const [key, old] of recent) {

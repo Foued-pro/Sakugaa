@@ -25,21 +25,31 @@ export function NoMatchNote({ left, placeAt, silent, gray }: NoMatchNoteProps) {
 
     useEffect(() => {
         let request = 0;
-        let video: HTMLVideoElement | undefined;
+        let screen: HTMLElement | undefined;
         const update = () => {
-            request = requestAnimationFrame(update);
             const [a, note] = [left.current, ref.current];
             if (!a || !note) return;
-            video = a.video;
+            if (screen !== a.screen) {
+                screen?.removeEventListener('paired', update);
+                screen = a.screen;
+                // Nouvelle paire d'images : la couleur change en même temps qu'elles.
+                screen.addEventListener('paired', update);
+            }
             const place = placeAt(a.time());
             // Pendant la lecture, un mot affiché le temps d'une image ne ferait que clignoter.
-            note.hidden = silent || !place?.held || (!video.paused && place.gap < READABLE);
-            video.style.filter = gray && place?.held ? 'grayscale(1)' : '';
+            note.hidden = silent || !place?.held || (!a.video.paused && place.gap < READABLE);
+            screen.style.filter = gray && place?.held ? 'grayscale(1)' : '';
         };
-        request = requestAnimationFrame(update);
+        const loop = () => {
+            request = requestAnimationFrame(loop);
+            update();
+        };
+        request = requestAnimationFrame(loop);
         return () => {
             cancelAnimationFrame(request);
-            if (video) video.style.filter = '';
+            if (!screen) return;
+            screen.removeEventListener('paired', update);
+            screen.style.filter = '';
         };
     }, [left, placeAt, silent, gray]);
 

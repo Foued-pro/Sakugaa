@@ -2,6 +2,8 @@
  * Découpe un MP4 autour d'une image : de l'image complète qui la précède jusqu'à
  * elle. On évite ainsi de lire toute la vidéo pour n'en extraire qu'un instant.
  */
+import type { ColorCodes } from '@/lib/video-color';
+
 type Bytes = Uint8Array<ArrayBuffer>;
 interface Box { type: string; start: number; body: number; end: number }
 
@@ -178,7 +180,7 @@ function readTrack(file: Bytes) {
 export interface VideoSample { offset: number; size: number; key: boolean; /** Moment d'affichage, en secondes. */ time: number }
 
 /** Images d'une vidéo H.264 dans l'ordre de décodage, pour les lire sans lecteur ; null pour un autre format. */
-export function videoSamples(file: Bytes): { config: VideoDecoderConfig; samples: VideoSample[]; duration: number } | null {
+export function videoSamples(file: Bytes): { config: VideoDecoderConfig; samples: VideoSample[]; duration: number; color: ColorCodes | null } | null {
     const found = readTrack(file);
     if (!found) return null;
     const { view, stsd, count, shownAt, offsets, size, durations, mediaScale, origin, isKey } = found;
@@ -186,11 +188,13 @@ export function videoSamples(file: Bytes): { config: VideoDecoderConfig; samples
     if (!entry || !/^avc[13]$/.test(entry.type)) return null;
     const avcC = boxes(file, entry.body + 78, entry.end).find(child => child.type === 'avcC');
     if (!avcC) return null;
+    const colr = boxes(file, entry.body + 78, entry.end).find(child => child.type === 'colr' && view.getUint32(child.body) === 0x6e636c78);
     const codec = `${entry.type}.${Array.from(file.subarray(avcC.body + 1, avcC.body + 4), byte => byte.toString(16).padStart(2, '0')).join('')}`;
     const samples = Array.from({ length: count }, (_, i): VideoSample => ({
         offset: offsets[i]!, size: size(i), key: !isKey || isKey.has(i), time: (shownAt(i) - origin) / mediaScale,
     }));
     return {
+        color: colr ? { primaries: view.getUint16(colr.body + 4), transfer: view.getUint16(colr.body + 6), matrix: view.getUint16(colr.body + 8), full: view.getUint8(colr.body + 10) > 127 } : null,
         config: { codec, codedWidth: view.getUint16(entry.body + 24), codedHeight: view.getUint16(entry.body + 26), description: file.slice(avcC.body, avcC.end) },
         samples,
         duration: samples.reduce((end, { time }, i) => Math.max(end, time + (durations[i] ?? 0) / mediaScale), 0),

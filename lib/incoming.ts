@@ -24,12 +24,14 @@ export interface Incoming {
  * Télécharge une vidéo en plusieurs morceaux à la fois, en commençant par son index.
  * Passe par notre serveur : le navigateur interdit de lire les images d'un autre site.
  */
-export async function receive(src: string, maxBytes: number, signal: AbortSignal, onBytes: (received: number, size: number) => void): Promise<Incoming> {
+export async function receive(src: string, maxBytes: number, signal: AbortSignal, onBytes: (received: number, size: number) => void, atOnce = AT_ONCE): Promise<Incoming> {
     const failed = new AbortController();
     const stop = AbortSignal.any([signal, failed.signal]);
 
     let file: Bytes | undefined;
     const counts: number[] = [];
+    /** Ceux qui attendent le début d'un morceau, sans avoir besoin de sa fin. */
+    let waiting: { part: number; bytes: number; resolve: () => void }[] = [];
     const open = async (part: number) => {
         // Une adresse par morceau : le navigateur fait attendre les demandes d'une même adresse.
         const start = part * PART;
@@ -53,6 +55,11 @@ export async function receive(src: string, maxBytes: number, signal: AbortSignal
         reading.file.set(value, reading.at);
         reading.at += value.byteLength;
         counts[part] = reading.at - part * PART;
+        if (waiting.length) {
+            const arrived = waiting.filter(wait => wait.part === part && wait.bytes <= counts[part]!);
+            waiting = waiting.filter(wait => !arrived.includes(wait));
+            for (const { resolve } of arrived) resolve();
+        }
         onBytes(counts.reduce((sum, count) => sum + (count || 0), 0), reading.file.byteLength);
         return true;
     };
@@ -104,7 +111,7 @@ export async function receive(src: string, maxBytes: number, signal: AbortSignal
             arrivals[part]!.resolve();
         }
     };
-    const complete = Promise.all(Array.from({ length: AT_ONCE }, (_, i) => run(i ? undefined : first))).then(() => undefined, (error: unknown) => {
+    const complete = Promise.all(Array.from({ length: atOnce }, (_, i) => run(i ? undefined : first))).then(() => undefined, (error: unknown) => {
         failed.abort();
         for (const { reject } of arrivals) reject(error);
         throw error;
@@ -112,7 +119,11 @@ export async function receive(src: string, maxBytes: number, signal: AbortSignal
     complete.catch(() => undefined);
 
     const ready = async (start: number, end: number) => {
-        for (let part = Math.floor(start / PART); part * PART < Math.min(end, size); part++) await arrivals[part]!.promise;
+        for (let part = Math.floor(start / PART); part * PART < Math.min(end, size); part++) {
+            const bytes = Math.min(end, size, (part + 1) * PART) - part * PART;
+            if ((counts[part] ?? 0) >= bytes) continue;
+            await Promise.race([arrivals[part]!.promise, new Promise<void>(resolve => { waiting.push({ part, bytes, resolve }); })]);
+        }
     };
     return { file: first.file, ready, index: () => region ? ready(region.start, region.end) : complete, complete };
 }

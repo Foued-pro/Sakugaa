@@ -12,6 +12,8 @@ const SAMPLES = 48;
 /** Un chargement raté l'est souvent pour un instant : on réessaie avant de le dire. */
 const MAX_RETRIES = 2;
 const RETRY_DELAY_MS = 800;
+/** Au-delà, la vidéo reprend sa place même si elle n'est pas arrivée au bon endroit. */
+const RELEASE_MS = 1500;
 /** Passage proposé au départ : au moins une seconde, et assez large pour saisir les poignées. */
 const loopLength = (total: number) => Math.max(1, total * 0.1);
 
@@ -29,6 +31,16 @@ export interface ClipPlayerHandle {
     step(direction: 1 | -1): void;
     canStep(direction: 1 | -1): boolean;
     setSpeed(speed: number): void;
+    /** Passage répété, s'il y en a un. */
+    region(): Region | null;
+    /** Montre cette image à la place de la vidéo, jusqu'à « release ». */
+    present(image: ImageBitmap, middle: number): void;
+    /** En pause : pose cette image sur la vidéo, sans rien changer d'autre ; null pour l'enlever. */
+    cover(image: ImageBitmap | null): void;
+    /** Rend la place à la vidéo, dès qu'elle est arrivée au bon endroit. */
+    release(): void;
+    /** Ce qu'on voit : la vidéo, et l'image posée dessus. */
+    screen: HTMLElement;
 }
 
 interface ClipPlayerProps {
@@ -46,7 +58,7 @@ interface ClipPlayerProps {
     bare?: boolean;
 }
 
-type Region = { from: number; to: number };
+export type Region = { from: number; to: number };
 
 /**
  * Instant de l'image dans le clip. Quand la vidéo reboucle, Firefox continue de
@@ -86,6 +98,11 @@ export function SpeedPicker({ speed, onChange, className = '' }: { speed: number
 export function ClipPlayer({ ref, clipId, src, poster, width, height, title, start, primary = false, bare = false }: ClipPlayerProps) {
     const boxRef = useRef<HTMLDivElement>(null);
     const videoRef = useRef<HTMLVideoElement>(null);
+    const screenRef = useRef<HTMLDivElement>(null);
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    /** Milieu de l'image posée sur la vidéo ; null quand c'est la vidéo qu'on voit. */
+    const presented = useRef<number | null>(null);
+    const covered = useRef(false);
     const sliderRef = useRef<HTMLInputElement>(null);
     const counterRef = useRef<HTMLSpanElement>(null);
     const regionRef = useRef<HTMLDivElement>(null);
@@ -281,11 +298,11 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
                 }
             }
             previous = video.paused ? null : mediaTime;
-            shown.current = mediaTime;
+            if (presented.current === null) shown.current = mediaTime;
             if (!video.paused) {
-                paint(mediaTime);
+                if (presented.current === null) paint(mediaTime);
                 followLoop(mediaTime);
-            } else if (!video.seeking && queued.current === null) {
+            } else if (!video.seeking && queued.current === null && presented.current === null) {
                 // Recale la visée sur l'image réellement affichée, sauf si elle est tenue plus longtemps.
                 const middle = mediaTime + duration.current / 2;
                 if (target.current === null || Math.abs(target.current - middle) < duration.current * 0.6) target.current = middle;
@@ -293,7 +310,7 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
             frameRequest = video.requestVideoFrameCallback(onFrame);
         };
         const onTime = () => {
-            if (precise && shown.current) return;
+            if (presented.current !== null || (precise && shown.current)) return;
             if (!video.paused) {
                 shown.current = Math.floor(video.currentTime / duration.current) * duration.current;
                 followLoop(shown.current);
@@ -350,7 +367,49 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
         if (videoRef.current) videoRef.current.playbackRate = speed;
     }, [speed]);
 
-    const currentTime = useCallback(() => target.current ?? shown.current + duration.current / 2, []);
+    const draw = useCallback((image: ImageBitmap) => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        if (canvas.width !== image.width || canvas.height !== image.height) {
+            canvas.width = image.width;
+            canvas.height = image.height;
+        }
+        canvas.getContext('2d', { alpha: false })?.drawImage(image, 0, 0);
+        canvas.hidden = false;
+    }, []);
+
+    const cover = useCallback((image: ImageBitmap | null) => {
+        if (presented.current !== null) return;
+        covered.current = image !== null;
+        if (image) draw(image);
+        else if (canvasRef.current) canvasRef.current.hidden = true;
+    }, [draw]);
+
+    const present = useCallback((image: ImageBitmap, middle: number) => {
+        draw(image);
+        if (presented.current === null) setPlaying(true);
+        covered.current = false;
+        presented.current = middle;
+        target.current = null;
+        shown.current = middle - duration.current / 2;
+        paint(shown.current);
+    }, [draw, paint]);
+
+    const release = useCallback(() => {
+        const [video, canvas] = [videoRef.current, canvasRef.current];
+        if (!video || !canvas || presented.current === null) return;
+        presented.current = null;
+        setPlaying(!video.paused);
+        // L'image posée reste le temps que la vidéo, dessous, montre la même.
+        const hide = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+            clearTimeout(timer);
+            if (presented.current === null && !covered.current) canvas.hidden = true;
+        }));
+        const timer = setTimeout(hide, RELEASE_MS);
+        if (video.seeking) video.addEventListener('seeked', hide, { once: true }); else hide();
+    }, []);
+
+    const currentTime = useCallback(() => presented.current ?? target.current ?? shown.current + duration.current / 2, []);
 
     useImperativeHandle(ref, () => ({
         video: videoRef.current!,
@@ -362,7 +421,12 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
             return next > 0 && next < (videoRef.current?.duration ?? 0);
         },
         setSpeed,
-    }), [currentTime, seek, step]);
+        region: () => loop.current,
+        present,
+        cover,
+        release,
+        screen: screenRef.current!,
+    }), [currentTime, seek, step, present, cover, release]);
 
     const toggleLoop = () => {
         const video = videoRef.current;
@@ -433,6 +497,7 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
 
     return (
         <div ref={boxRef} onPointerDown={event => { keyboardOwner = event.currentTarget; }} className={`@container flex flex-col bg-black ${fullscreen ? 'fixed inset-0 z-[100] m-0 p-0 border-0 w-full h-dvh max-w-none max-h-none overflow-hidden text-foreground touch-pinch-zoom' : ''}`}>
+            <div ref={screenRef} className={`relative ${fullscreen ? 'flex-1 min-h-0' : ''}`}>
             <video
                 ref={videoRef}
                 src={src}
@@ -449,8 +514,10 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
                 onClick={togglePlay}
                 onError={onFailure}
                 style={fullscreen ? undefined : { aspectRatio: width && height ? `${width} / ${height}` : '16 / 9' }}
-                className={`block w-full object-contain cursor-pointer ${fullscreen ? 'flex-1 min-h-0' : 'max-h-[72vh]'}`}
+                className={`block w-full object-contain cursor-pointer ${fullscreen ? 'h-full' : 'max-h-[72vh]'}`}
             />
+            <canvas ref={canvasRef} hidden aria-hidden="true" className="absolute inset-0 w-full h-full object-contain bg-black pointer-events-none" />
+            </div>
 
             {failed && (
                 <div role="alert" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3 p-4 text-sm text-white">

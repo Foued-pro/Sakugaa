@@ -15,6 +15,8 @@ import { useAccount } from "@/lib/account";
 import { pairKey, recordOf, type MatchRecord } from "@/lib/match-record";
 import { shareMatch, storedMatch } from "@/lib/match-store";
 import { followRate, hasExtra, paceTo, placeFor, RESEEK, runOf, watchDelay } from "@/lib/pieces";
+import type { FrameReader } from "@/lib/frame-reader";
+import { openPair, type PairFrames } from "@/lib/pair-frames";
 import type { ClipVersion } from "@/app/type/sakugabooru";
 
 const FRAME = 1001 / 24000;
@@ -23,6 +25,15 @@ const MIDDLE_OF_FIRST_FRAME = FRAME / 2;
 const DRIFT = 0.006;
 /** Au-delà, une vidéo a sauté ou s'est arrêtée pour charger : on la replace. */
 const JUMP = 0.25;
+/** Images prêtes avant de lancer, ou de reprendre après une attente. */
+const READY = 6;
+/** En pause : images préparées de chaque côté de celle affichée. */
+const STILL_AHEAD = 8;
+const STILL_BEHIND = 3;
+/** Image pas encore prête : après ce délai, on montre celle du navigateur en attendant. */
+const STILL_WAIT_MS = 150;
+/** Vidéos trop lentes à arriver : on lance avec les lecteurs du navigateur, en attendant les nôtres. */
+const MAX_WAIT_MS = 1500;
 /** Plus d'une image d'écart avec le calage trouvé : quelqu'un a déplacé un côté à la main. */
 const BY_HAND = 0.06;
 
@@ -165,6 +176,10 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     const loopRequest = useRef(0);
     /** Change à chaque lecture ou pause demandée, pour oublier un départ encore en attente. */
     const attempt = useRef(0);
+    /** Images des deux vidéos, que l'on affiche nous-mêmes par paires pendant la lecture. */
+    const frames = useRef<Promise<PairFrames | null>>(Promise.resolve(null));
+    /** Les images affichées sont les nôtres : celles des lecteurs ne comptent plus. */
+    const paired = useRef(false);
     const delays = useRef<ReturnType<typeof watchDelay>[]>([]);
 
     /** Calage trouvé tout seul pour ces deux vidéos ; pieces null quand rien n'est sûr. */
@@ -204,6 +219,9 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         cancelAnimationFrame(loopRequest.current);
         delays.current.splice(0).forEach(delay => delay.stop());
         loopRequest.current = 0;
+        paired.current = false;
+        leftRef.current?.release();
+        rightRef.current?.release();
         setPlaying(false);
     }, []);
 
@@ -222,6 +240,16 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         const [a, b] = [leftRef.current, rightRef.current];
         attempt.current++;
         if (!a || !b || !loopRequest.current) return setPlaying(false);
+        if (paired.current) {
+            // La paire affichée est la bonne : chaque lecteur va sur la sienne, sauf celui que l'on déplace à la main.
+            const [timeA, timeB] = [a.time(), b.time()];
+            a.video.pause();
+            b.video.pause();
+            if (a.video.playbackRate === 0) a.video.playbackRate = b.video.playbackRate;
+            if (!a.video.seeking) a.seek(timeA);
+            if (!b.video.seeking) b.seek(timeB);
+            return stop();
+        }
         stop();
         a.video.pause();
         b.video.pause();
@@ -235,20 +263,122 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         if (other > 0 && other < b.video.duration) b.seek(other);
     }, [stop, pieces]);
 
+    /** Relance la lecture depuis elle-même, avec les lecteurs du navigateur. */
+    const [again, setAgain] = useState(0);
     const play = useCallback(async () => {
         const [a, b] = [leftRef.current, rightRef.current];
         if (!a || !b || loopRequest.current) return;
         a.video.pause();
         b.video.pause();
-        const place = placeAt(a.time());
-        following.current = place !== null;
-        offset.current = place?.offset ?? b.time() - a.time();
         a.setSpeed(speed);
         b.setSpeed(speed);
         setPlaying(true);
         const current = ++attempt.current;
         await Promise.all([ready(a.video), ready(b.video)]);
         if (current !== attempt.current) return;
+        // Seulement maintenant : avant d'être chargées, les vidéos ne sont pas encore placées à leur départ.
+        const place = placeAt(a.time());
+        following.current = place !== null;
+        offset.current = place?.offset ?? b.time() - a.time();
+
+        /** Images des deux vidéos ; null tant qu'elles ne sont pas ouvertes, ou si ce navigateur ne peut pas. */
+        let films: PairFrames | null = null;
+        let opened = false;
+        void frames.current.then(result => { films = result; opened = true; });
+        const shift = offset.current;
+        const otherOf = (time: number) => (following.current && pieces ? placeFor(pieces, time).time : time + shift);
+        /** Où reprendre quand l'une des deux est finie. */
+        const back = following.current ? startA + MIDDLE_OF_FIRST_FRAME : Math.max(0, -shift) + MIDDLE_OF_FIRST_FRAME;
+        const fits = (filmA: FrameReader, order: number) => {
+            const time = filmA.middle(order);
+            const other = otherOf(time);
+            return (!following.current || time >= startA) && other >= 0 && other < b.video.duration;
+        };
+        /** Prépare les paires suivantes, et dit combien sont déjà prêtes à la suite. */
+        const prepare = ([filmA, filmB]: PairFrames, from: number): number => {
+            const lefts: number[] = [];
+            const rights = new Set<number>();
+            const region = a.region();
+            const last = region ? filmA.at(region.to) : filmA.count - 1;
+            let count = 0;
+            let complete = true;
+            for (let order = from; lefts.length < filmA.ahead && rights.size < filmB.ahead;) {
+                const other = filmB.at(otherOf(filmA.middle(order)));
+                lefts.push(order);
+                rights.add(other);
+                complete &&= Boolean(filmA.get(order) && filmB.get(other));
+                if (complete) count++;
+                order = order < last && fits(filmA, order + 1) ? order + 1 : filmA.at(region ? region.from : back);
+                if (order === from) break;
+            }
+            filmA.want(lefts);
+            filmB.want([...rights]);
+            // Passage plus court que l'avance demandée : il est entièrement prêt.
+            return complete ? Infinity : count;
+        };
+        const orderNow = (filmA: FrameReader) => filmA.at(a.video.paused ? a.time() : a.video.currentTime);
+        // Son ou passage répété demandé à droite : seuls les lecteurs du navigateur savent le faire.
+        const possible = () => films !== null && !films.some(film => film.failed()) && b.video.muted && !b.region();
+        const prepared = () => possible() && prepare(films!, orderNow(films![0])) >= READY;
+
+        const showPairs = () => {
+            const [filmA, filmB] = films!;
+            paired.current = true;
+            let rate = a.video.playbackRate || speed;
+            let waiting = false;
+            let shown = -1;
+            /** La vidéo de droite a fini le déplacement qu'on lui avait demandé : le suivant vient de l'utilisateur. */
+            let settled = false;
+            const show = () => {
+                if (a !== leftRef.current || b !== rightRef.current) return stop();
+                settled ||= !b.video.seeking;
+                // Pause, ou déplacement à la main d'un seul côté : les deux s'arrêtent.
+                if (a.video.paused || !b.video.paused || (settled && b.video.seeking)) return pause();
+                if (!possible()) {
+                    pause();
+                    return setAgain(count => count + 1);
+                }
+                loopRequest.current = requestAnimationFrame(show);
+                if (a.video.seeking) return;
+                const order = orderNow(filmA);
+                if (!fits(filmA, order)) {
+                    a.video.currentTime = back;
+                    return;
+                }
+                const count = prepare(films!, order);
+                const other = filmB.at(otherOf(filmA.middle(order)));
+                const [image, drawing] = [filmA.get(order), filmB.get(other)];
+                // Toujours les deux en même temps : s'il en manque une, la paire d'avant reste affichée.
+                if (image && drawing && order !== shown) {
+                    a.present(image, filmA.middle(order));
+                    b.present(drawing, filmB.middle(other));
+                    a.screen.dispatchEvent(new Event('paired'));
+                    shown = order;
+                }
+                if (a.video.playbackRate) rate = a.video.playbackRate;
+                if (!count) waiting = true;
+                else if (count >= READY) waiting = false;
+                a.video.playbackRate = waiting ? 0 : rate;
+                b.video.playbackRate = rate;
+            };
+            show();
+        };
+
+        const began = performance.now();
+        while (!prepared() && performance.now() - began < MAX_WAIT_MS && !(opened && !possible())) {
+            await new Promise(resolve => setTimeout(resolve, 15));
+            if (current !== attempt.current) return;
+        }
+        if (prepared()) {
+            try {
+                await a.video.play();
+            } catch {
+                return setPlaying(false);
+            }
+            if (current !== attempt.current) return a.video.pause();
+            return showPairs();
+        }
+
         try {
             await Promise.all([a.video.play(), b.video.play()]);
         } catch {
@@ -269,6 +399,14 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
             if (a.video.paused || b.video.paused) return pause();
             loopRequest.current = requestAnimationFrame(follow);
             if (a.video.seeking || b.video.seeking) return;
+            // Nos images viennent d'arriver : on prend le relais sans interrompre la lecture.
+            if (prepared()) {
+                cancelAnimationFrame(loopRequest.current);
+                delays.current.splice(0).forEach(delay => delay.stop());
+                b.video.pause();
+                b.video.playbackRate = a.video.playbackRate;
+                return showPairs();
+            }
 
             const timeA = a.video.currentTime;
             const timeB = b.video.currentTime;
@@ -327,6 +465,13 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         loopRequest.current = requestAnimationFrame(follow);
     }, [speed, pause, stop, pieces, placeAt, startA, startB]);
 
+    const replayed = useRef(0);
+    useEffect(() => {
+        if (again === replayed.current) return;
+        replayed.current = again;
+        void play();
+    }, [again, play]);
+
     const step = useCallback((direction: 1 | -1, repeated = false) => {
         const [a, b] = [leftRef.current, rightRef.current];
         if (!a || !b) return;
@@ -374,6 +519,71 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
             });
         return () => controller.abort();
     }, [linked, leftClip, rightClip, pair]);
+
+    const sources = found?.sources;
+    useEffect(() => {
+        if (!sources) return;
+        const controller = new AbortController();
+        const opening = openPair(sources, [leftClip.movingSrc, rightClip.movingSrc], controller.signal);
+        frames.current = opening;
+
+        // En pause aussi, on montre nos images : sur certains fichiers, le lecteur du navigateur en saute.
+        let request = 0;
+        void opening.then(films => {
+            if (!films || controller.signal.aborted) return;
+            let wanted = '';
+            const sides = films.map(() => ({ shown: -1, since: 0 }));
+            const still = () => {
+                request = requestAnimationFrame(still);
+                const players = [leftRef.current, rightRef.current];
+                const [a, b] = players;
+                if (!a || !b) return;
+                if (paired.current) {
+                    wanted = '';
+                    for (const side of sides) side.shown = -1;
+                    return;
+                }
+                const orders = films.map((film, index) => film.at(players[index]!.time()));
+                const resting = !loopRequest.current && a.video.paused && b.video.paused;
+                const key = orders.join(':');
+                if (resting && key !== wanted) {
+                    wanted = key;
+                    const [filmA, filmB] = films;
+                    const around = [...Array.from({ length: STILL_AHEAD + 1 }, (_, i) => i), ...Array.from({ length: STILL_BEHIND }, (_, i) => -i - 1)]
+                        .map(shift => orders[0]! + shift).filter(order => order >= 0 && order < filmA.count);
+                    const gap = b.time() - a.time();
+                    filmA.want(around);
+                    filmB.want([...new Set([orders[1]!, ...around.map(order => filmB.at(placeAt(filmA.middle(order))?.time ?? filmA.middle(order) + gap))])]);
+                }
+                let changed = false;
+                films.forEach((film, index) => {
+                    const [side, player, order] = [sides[index]!, players[index]!, orders[index]!];
+                    const image = player.video.paused && !loopRequest.current && !film.failed() ? film.get(order) : undefined;
+                    if (image) {
+                        side.since = 0;
+                        if (side.shown === order) return;
+                        player.cover(image);
+                        side.shown = order;
+                        changed = true;
+                    } else if (side.shown >= 0) {
+                        side.since ||= performance.now();
+                        if (player.video.paused && performance.now() - side.since < STILL_WAIT_MS) return;
+                        player.cover(null);
+                        side.shown = -1;
+                        side.since = 0;
+                    }
+                });
+                if (changed) a.screen.dispatchEvent(new Event('paired'));
+            };
+            still();
+        });
+        return () => {
+            cancelAnimationFrame(request);
+            controller.abort();
+            void opening.then(films => films?.forEach(film => film.close()));
+            frames.current = Promise.resolve(null);
+        };
+    }, [sources, leftClip, rightClip, placeAt]);
 
     useEffect(() => {
         if (!withStill) return;
