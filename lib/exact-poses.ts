@@ -123,7 +123,7 @@ interface Found {
     score: number;
 }
 
-async function drawingsOf({ first, middle, min, max, zoom }: Stretch, a: Film, b: Film, framings: Framing[], ratio: number, run: Run): Promise<Found> {
+async function drawingsOf({ first, middle, min, max, zoom }: Stretch, a: Film, b: Film, framings: Framing[], ratio: number, run: Run, floor = ABSENT): Promise<Found> {
     const [lowest, highest] = [Math.max(0, Math.min(min, ...middle) - REACH), Math.min(b.images.length - 1, Math.max(max, ...middle) + REACH)];
     const describe = async (images: Gray[], framing: Framing, drawn: boolean) =>
         (await Promise.all(chunks(images, CHUNK).map(part => run.describe({ kind: 'describe', images: part, framing, ratio, drawn })))).flat();
@@ -172,7 +172,7 @@ async function drawingsOf({ first, middle, min, max, zoom }: Stretch, a: Film, b
     const averageOf = (poses: Pose[]) => poses.reduce((sum, pose) => sum + pose.score, 0) / Math.max(1, poses.length);
     const weak = (starts: number[], least: number) => starts.flatMap((start, at) => {
         const own = path.slice(start, starts[at + 1]);
-        return own.map(() => own.length >= least && averageOf(own) < ABSENT);
+        return own.map(() => own.length >= least && averageOf(own) < floor);
     });
     const cutOf = (index: number) => cutsB.some(cut => path[index - 1]!.index < cut && cut <= path[index]!.index);
     // Plans de l'animation, puis morceaux où les dessins changent de plan à leur tour.
@@ -253,27 +253,38 @@ async function drawingsOf({ first, middle, min, max, zoom }: Stretch, a: Film, b
     return { drawings: result, score: averageOf(path) };
 }
 
+/** Un plan voisin doit avancer dans les dessins : le même dessin ne sert pas à tous les plans d'à côté. */
+const MIN_ADVANCE = 0.3;
+const advances = (drawings: number[], a: Film, b: Film) => {
+    const own = drawings.filter(index => index >= 0);
+    return own.length > 0 && (b.starts[Math.max(...own) + 1]! - b.starts[Math.min(...own)]!) / (own.length * (a.starts.at(-1)! - a.starts[0]!) / a.images.length) >= MIN_ADVANCE;
+};
+/** Deux plans voisins qui commencent ensemble et durent pareil vont ensemble, même presque vides. */
+const TWIN = 0.12;
+const MIN_TWIN = 16;
+const TWIN_SLACK = 3;
 /** Images regardées d'un coup à la recherche du prochain changement de plan. */
 const LOOK = 240;
 
 interface Limits { /** Images libres dans « a », puis dans « b », bornes comprises. */ a: [number, number]; b: [number, number] }
 
 /** Plans voisins que la première recherche a ratés : tant que chacun a ses dessins juste à côté, on continue. */
-async function neighboursOf(from: { image: number; drawing: number }, direction: 1 | -1, limits: Limits, zoom: number, a: Film, b: Film, framings: Framing[], ratio: number, run: Run): Promise<{ first: number; drawings: number[] }[]> {
+async function neighboursOf(from: { image: number; drawing: number }, direction: 1 | -1, limits: Limits, zoom: number, cutsA: number[], cutsB: number[], a: Film, b: Film, framings: Framing[], ratio: number, run: Run): Promise<{ first: number; drawings: number[] }[]> {
     const found: { first: number; drawings: number[] }[] = [];
     let { image, drawing } = from;
     for (;;) {
         const room = direction > 0 ? limits.a[1] - image : image - limits.a[0];
         const left = direction > 0 ? limits.b[1] - drawing : drawing - limits.b[0];
         if (room < MIN_SHOT || left < MIN_SHOT) return found;
-        // L'image déjà placée aide à voir si le plan change juste après.
-        const count = Math.min(room, LOOK) + 1;
-        const start = direction > 0 ? image : image - count + 1;
-        const features = (await Promise.all(chunks(a.images.slice(start, start + count), CHUNK).map(images => run.describe({ kind: 'describe', images, framing: wholeFraming, ratio, drawn: false })))).flat();
-        const cuts = cutsOf(features).map(cut => cut + start);
         const [low, high] = direction > 0
-            ? [image + 1, (cuts.find(cut => cut > image + MIN_SHOT) ?? start + count) - 1]
-            : [cuts.findLast(cut => cut <= image - MIN_SHOT) ?? start, image - 1];
+            ? [image + 1, Math.min(limits.a[1], image + LOOK, (cutsA.find(cut => cut > image + MIN_SHOT) ?? Infinity) - 1)]
+            : [Math.max(limits.a[0], image - LOOK, cutsA.findLast(cut => cut <= image - MIN_SHOT) ?? 0), image - 1];
+        // Plan suivant des dessins, s'il commence juste là.
+        const edges = [0, ...cutsB, b.images.length];
+        const twin = edges.slice(0, -1).map((start, at) => ({ start, end: edges[at + 1]! - 1 })).find(({ start, end }) =>
+            start >= limits.b[0] && end <= limits.b[1] && Math.abs(direction > 0 ? start - drawing - 1 : drawing - 1 - end) <= TWIN_SLACK);
+        const lasting = (film: Film, from: number, to: number) => (film.starts[to + 1]! - film.starts[from]!) / FRAME;
+        const twins = twin && high - low + 1 >= MIN_TWIN && Math.abs(lasting(a, low, high) - lasting(b, twin.start, twin.end)) <= TWIN_SLACK;
         const offset = middleOf(b, drawing) - middleOf(a, image);
         const middle: number[] = [];
         let first = low;
@@ -285,9 +296,9 @@ async function neighboursOf(from: { image: number; drawing: number }, direction:
         }
         if (middle.length < MIN_SHOT) return found;
         const [min, max] = direction > 0 ? [drawing, limits.b[1]] : [limits.b[0], drawing];
-        const { drawings, score } = await drawingsOf({ first, middle, min, max, zoom }, a, b, framings, ratio, run);
+        const { drawings, score } = await drawingsOf({ first, middle, min, max, zoom }, a, b, framings, ratio, run, twins ? TWIN : ABSENT);
         const last = direction > 0 ? drawings.findLastIndex(index => index >= 0) : drawings.findIndex(index => index >= 0);
-        if (score < PRESENT || last < 0) return found;
+        if (score < (twins ? TWIN : PRESENT) || last < 0 || !advances(drawings, a, b)) return found;
         found.push({ first, drawings });
         [image, drawing] = [first + last, drawings[last]!];
         // Une fin de plan sans dessin : la suite n'est plus juste à côté.
@@ -328,6 +339,25 @@ function piecesOf(first: number, drawings: number[], a: Film, b: Film): Piece[] 
 }
 
 interface Part { first: number; drawings: number[]; zoom: number; score?: number }
+
+/** Trou trop court pour être jugé : s'il dure pareil des deux côtés, les dessins continuent. */
+const SHORT_GAP = 12;
+
+function fillShortGaps(drawings: number[], a: Film, b: Film) {
+    for (let start = 1; start < drawings.length; start++) {
+        if (drawings[start]! >= 0 || drawings[start - 1]! < 0) continue;
+        let end = start;
+        while (end < drawings.length && drawings[end]! < 0) end++;
+        if (end < drawings.length && end - start <= SHORT_GAP) {
+            const [from, to] = [middleOf(a, start - 1), middleOf(a, end)];
+            const [fromB, toB] = [middleOf(b, drawings[start - 1]!), middleOf(b, drawings[end]!)];
+            if (Math.abs(to - from - (toB - fromB)) <= MISSING * FRAME) {
+                for (let index = start; index < end; index++) drawings[index] = imageAt(b, fromB + ((middleOf(a, index) - from) / (to - from)) * (toB - fromB));
+            }
+        }
+        start = end;
+    }
+}
 
 /** Passage douteux : gardé seulement si presque aucun de ses dessins n'a servi ailleurs. */
 const DOUBTFUL = 0.28;
@@ -381,7 +411,7 @@ async function loneShots(limits: Limits, cutsA: number[], cutsB: number[], zoom:
         }
         const { drawings, score } = await drawingsOf({ first: own.start, middle, min: other.start, max: other.end, zoom }, a, b, framings, ratio, run);
         const part = partOf(own.start, drawings, zoom);
-        if (score >= LONE && part) parts.push(part);
+        if (score >= LONE && part && advances(drawings, a, b)) parts.push(part);
     }
     return parts;
 }
@@ -419,18 +449,18 @@ export async function exactPoses(passages: Passage[], a: Film, b: Film, framings
         if (limits.a[1] - limits.a[0] >= MIN_LONE && limits.b[1] - limits.b[0] >= MIN_LONE) parts.push(...await loneShots(limits, cutsA, cutsB, zoom, a, b, framings, ratio, run, wholes, moving));
         if (after) parts.push(after);
     }
-    const pieces: Piece[] = [];
+    const result = a.images.map(() => -1);
     let [doneA, doneB] = [-1, -1];
     const shown = new Set<number>();
     const add = ({ first, drawings }: { first: number; drawings: number[] }) => {
         for (const index of drawings) shown.add(index);
-        pieces.push(...piecesOf(first, drawings, a, b));
+        drawings.forEach((drawing, index) => { result[first + index] = drawing; });
         doneA = first + drawings.length - 1;
         doneB = drawings.findLast(index => index >= 0) ?? doneB;
     };
     for (const [at, part] of parts.entries()) {
         const before = { image: part.first, drawing: part.drawings[0]! };
-        const earlier = await neighboursOf(before, -1, { a: [doneA + 1, part.first - 1], b: [doneB + 1, before.drawing] }, part.zoom, a, b, framings, ratio, run);
+        const earlier = await neighboursOf(before, -1, { a: [doneA + 1, part.first - 1], b: [doneB + 1, before.drawing] }, part.zoom, cutsA, cutsB, a, b, framings, ratio, run);
         earlier.reverse().forEach(add);
         add(part);
         const next = parts[at + 1];
@@ -438,14 +468,14 @@ export async function exactPoses(passages: Passage[], a: Film, b: Film, framings
         const taken = next && next.drawings[0]! > doneB ? next.drawings[0]! : b.images.length;
         const shot = next ? cutsB.findLast(cut => cut <= taken) ?? 0 : taken;
         const limits: Limits = { a: [doneA + 1, next ? next.first - 1 : a.images.length - 1], b: [doneB, (shot > doneB ? shot : taken) - 1] };
-        const later = await neighboursOf({ image: doneA, drawing: doneB }, 1, limits, part.zoom, a, b, framings, ratio, run);
+        const later = await neighboursOf({ image: doneA, drawing: doneB }, 1, limits, part.zoom, cutsA, cutsB, a, b, framings, ratio, run);
         later.forEach(add);
     }
     for (const { first, drawings } of all.filter(({ score }) => score! < DOUBTFUL)) {
         const own = [...new Set(drawings.filter(index => index >= 0))];
-        const [from, to] = [a.starts[first]!, a.starts[first + drawings.length]!];
-        if (own.filter(index => shown.has(index)).length > own.length * SHARED || pieces.some(piece => piece.from < to && piece.to > from)) continue;
+        if (own.filter(index => shown.has(index)).length > own.length * SHARED || result.slice(first, first + drawings.length).some(index => index >= 0)) continue;
         add({ first, drawings });
     }
-    return pieces.sort((x, y) => x.from - y.from);
+    fillShortGaps(result, a, b);
+    return piecesOf(0, result, a, b);
 }
