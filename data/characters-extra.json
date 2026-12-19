@@ -61,5 +61,6 @@
   "street_fighter": ["Ryu", "Chun-Li", "Cammy", "Ken Masters", "Akuma", "Guile", "Blanka"],
   "pokemon": ["Pikachu", "Charizard", "Mewtwo", "Lucario", "Greninja", "Gengar", "Eevee", "Ash", "Rayquaza", "Garchomp", "Infernape", "Gyarados", "Dragonite", "Team Rocket", "Satoshi Pokemon"],
   "mazinger_series": ["Mazinger Z"],
-  "card_captor_sakura_series": ["Kero-chan"]
+  "card_captor_sakura_series": ["Kero-chan"],
+  "tekken_series": ["kazama", "Anna Williams", "williams anna", "アンナ・ウィリアムズ", "Jin Kazama", "kazama jin", "風間仁", "Dr. Bosconovitch", "bosconovitch dr", "bosconovitch"]
 }
