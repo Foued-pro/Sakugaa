@@ -176,3 +176,8 @@ button, a {
 html:has(dialog[open]) {
     overflow: hidden;
 }
+
+/* /admin sur téléphone et tablette : la barre du bas ne cache pas la fin de la page. */
+@media (max-width: 1023px) {
+    body:has([data-bottom-bar]) { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
+}
