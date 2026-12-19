@@ -40,7 +40,12 @@ export const metadata: Metadata = {
         follow: true,
     },
     icons: {
-        icon: '/favicon.svg?v=2',
+        icon: [
+            { url: '/favicon.ico', sizes: '48x48' },
+            { url: '/icon-192.png', type: 'image/png', sizes: '192x192' },
+            { url: '/favicon.svg?v=2', type: 'image/svg+xml', sizes: 'any' },
+        ],
+        apple: '/apple-touch-icon.png',
     },
 };
 
