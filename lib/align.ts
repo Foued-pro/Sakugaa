@@ -469,7 +469,11 @@ async function findWith(run: ReturnType<typeof createPool>['run'], a: Samples, b
             return piece;
         }));
     }
-    if (!single) return null;
+    if (!single) {
+        // Rien de sûr sur la durée : on cherche encore plan par plan.
+        const pieces = a.film && b.film ? await exactPoses([], a.film, b.film, framings, ratio, { describe: run, score: run }) : [];
+        return pieces.length ? pieces : null;
+    }
     const offset = await refine(featuresA, b, single, framings[single.zoom]!, ratio, signal);
     if (a.film && b.film) {
         const whole: Passage = { first: single.first * 2, last: single.last * 2 + 1, shift: Math.round(offset / FRAME), zoom: single.zoom };

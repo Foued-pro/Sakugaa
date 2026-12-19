@@ -163,6 +163,23 @@ export function scorePoses({ a, b, middle, slides }: ScoreJob): Float32Array {
     return scores;
 }
 
+/** Meilleure note d'un même cadrage pour chaque groupe de « size » images notées. */
+export function bestOf(scores: Float32Array, size: number): number[] {
+    return Array.from({ length: scores.length / (size * SPAN * SLIDES) }, (_, group) => {
+        let top = 0;
+        for (let s = 0; s < SLIDES; s++) {
+            let sum = 0;
+            for (let i = group * size; i < (group + 1) * size; i++) {
+                let best = 0;
+                for (let d = 0; d < SPAN; d++) best = Math.max(best, scores[(i * SPAN + d) * SLIDES + s]! || 0);
+                sum += best;
+            }
+            top = Math.max(top, sum / size);
+        }
+        return top;
+    });
+}
+
 const CUT = 0.35;
 const still = SLIDE_Y * WIDE + SLIDE_X;
 export const resemblance = (a: Float32Array, b: Float32Array) => alike(a, sumsOf(a), b, sumsOf(b), 0, 0);
