@@ -1,7 +1,9 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Maximize, Minimize, Pause, Play, Repeat, Share2, Check, Volume2, VolumeX } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize, Minimize, Pause, Play, Repeat, Share2, Check } from "lucide-react";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { FilmVideo } from "@/lib/film-video";
+import type { FrameReader } from "@/lib/frame-reader";
 import { HoldButton } from "@/components/hold-button";
 import { useShareLink } from "@/components/share-button";
 import { pagePlayer, type PlayerStart } from "@/lib/player-link";
@@ -12,8 +14,6 @@ const SAMPLES = 48;
 /** Un chargement raté l'est souvent pour un instant : on réessaie avant de le dire. */
 const MAX_RETRIES = 2;
 const RETRY_DELAY_MS = 800;
-/** Au-delà, la vidéo reprend sa place même si elle n'est pas arrivée au bon endroit. */
-const RELEASE_MS = 1500;
 /** Passage proposé au départ : au moins une seconde, et assez large pour saisir les poignées. */
 const loopLength = (total: number) => Math.max(1, total * 0.1);
 
@@ -33,13 +33,11 @@ export interface ClipPlayerHandle {
     setSpeed(speed: number): void;
     /** Passage répété, s'il y en a un. */
     region(): Region | null;
-    /** Montre cette image à la place de la vidéo, jusqu'à « release ». */
+    /** Montre cette image, choisie de l'extérieur, jusqu'à « release ». Seulement avec « film ». */
     present(image: ImageBitmap, middle: number): void;
-    /** En pause : pose cette image sur la vidéo, sans rien changer d'autre ; null pour l'enlever. */
-    cover(image: ImageBitmap | null): void;
-    /** Rend la place à la vidéo, dès qu'elle est arrivée au bon endroit. */
+    /** Le lecteur choisit de nouveau ses images lui-même. */
     release(): void;
-    /** Ce qu'on voit : la vidéo, et l'image posée dessus. */
+    /** Ce qu'on voit ; prévient avec « shown » quand l'image change. */
     screen: HTMLElement;
 }
 
@@ -47,6 +45,8 @@ interface ClipPlayerProps {
     ref?: Ref<ClipPlayerHandle>;
     clipId: number;
     src: string;
+    /** Images déjà sorties du fichier : le lecteur les montre lui-même, sans celui du navigateur. */
+    film?: FrameReader | undefined;
     poster: string;
     width: number;
     height: number;
@@ -92,17 +92,18 @@ export function SpeedPicker({ speed, onChange, className = '' }: { speed: number
 
 /**
  * Lecteur pensé pour étudier l'animation : image par image, ralenti et barre de
- * temps précise. La cadence est mesurée pendant la lecture, car le fichier vient
- * d'un autre site et ne peut pas être analysé ici.
+ * temps précise. Sans « film », c'est la vidéo du navigateur : sa cadence est mesurée pendant
+ * la lecture, car le fichier vient d'un autre site et ne peut pas être analysé ici.
  */
-export function ClipPlayer({ ref, clipId, src, poster, width, height, title, start, primary = false, bare = false }: ClipPlayerProps) {
+export function ClipPlayer({ ref, clipId, src, film, poster, width, height, title, start, primary = false, bare = false }: ClipPlayerProps) {
     const boxRef = useRef<HTMLDivElement>(null);
-    const videoRef = useRef<HTMLVideoElement>(null);
+    const [own] = useState(() => (film ? new FilmVideo(film) : null));
+    // Notre lecteur se pilote comme celui du navigateur.
+    const videoRef = useRef<HTMLVideoElement>(own as unknown as HTMLVideoElement | null);
     const screenRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    /** Milieu de l'image posée sur la vidéo ; null quand c'est la vidéo qu'on voit. */
+    /** Milieu de l'image choisie de l'extérieur ; null quand c'est le lecteur qui choisit. */
     const presented = useRef<number | null>(null);
-    const covered = useRef(false);
     const sliderRef = useRef<HTMLInputElement>(null);
     const counterRef = useRef<HTMLSpanElement>(null);
     const regionRef = useRef<HTMLDivElement>(null);
@@ -128,7 +129,6 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
     const [playing, setPlaying] = useState(startTime === undefined);
     const [looping, setLooping] = useState(Boolean(start?.loop));
     const { copied, share } = useShareLink(clipId, title);
-    const [muted, setMuted] = useState(true);
     const [speed, setSpeed] = useState(1);
     const [fullscreen, setFullscreen] = useState(false);
 
@@ -160,18 +160,15 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
         target.current = time;
         paint(time - duration.current / 2);
         // Safari sur iPhone n'affiche aucune image d'une vidéo jamais lancée : on la lance un
-        // instant, sans le son, pendant le toucher qui a demandé le déplacement.
+        // instant, pendant le toucher qui a demandé le déplacement.
         if (!video.played.length && video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA && video.paused) {
-            const muted = video.muted;
-            video.muted = true;
             void video.play().then(() => {
                 video.pause();
-                video.muted = muted;
                 // Le lancement a effacé la visée : on la remet, puis on y va.
                 target.current = time;
                 paint(time - duration.current / 2);
                 video.currentTime = time;
-            }, () => { video.muted = muted; });
+            }, () => undefined);
             return;
         }
         // Un seul déplacement à la fois : le dernier demandé part dès que possible.
@@ -375,39 +372,31 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
             canvas.height = image.height;
         }
         canvas.getContext('2d', { alpha: false })?.drawImage(image, 0, 0);
-        canvas.hidden = false;
     }, []);
 
-    const cover = useCallback((image: ImageBitmap | null) => {
-        if (presented.current !== null) return;
-        covered.current = image !== null;
-        if (image) draw(image);
-        else if (canvasRef.current) canvasRef.current.hidden = true;
-    }, [draw]);
+    useEffect(() => own?.attach(image => {
+        draw(image);
+        screenRef.current?.dispatchEvent(new Event('shown'));
+    }), [own, draw]);
 
     const present = useCallback((image: ImageBitmap, middle: number) => {
+        if (!own) return;
+        own.guide(true);
         draw(image);
         if (presented.current === null) setPlaying(true);
-        covered.current = false;
         presented.current = middle;
         target.current = null;
         shown.current = middle - duration.current / 2;
         paint(shown.current);
-    }, [draw, paint]);
+        screenRef.current?.dispatchEvent(new Event('shown'));
+    }, [own, draw, paint]);
 
     const release = useCallback(() => {
-        const [video, canvas] = [videoRef.current, canvasRef.current];
-        if (!video || !canvas || presented.current === null) return;
+        if (!own || presented.current === null) return;
         presented.current = null;
-        setPlaying(!video.paused);
-        // L'image posée reste le temps que la vidéo, dessous, montre la même.
-        const hide = () => requestAnimationFrame(() => requestAnimationFrame(() => {
-            clearTimeout(timer);
-            if (presented.current === null && !covered.current) canvas.hidden = true;
-        }));
-        const timer = setTimeout(hide, RELEASE_MS);
-        if (video.seeking) video.addEventListener('seeked', hide, { once: true }); else hide();
-    }, []);
+        own.guide(false);
+        setPlaying(!own.paused);
+    }, [own]);
 
     const currentTime = useCallback(() => presented.current ?? target.current ?? shown.current + duration.current / 2, []);
 
@@ -423,10 +412,9 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
         setSpeed,
         region: () => loop.current,
         present,
-        cover,
         release,
         screen: screenRef.current!,
-    }), [currentTime, seek, step, present, cover, release]);
+    }), [currentTime, seek, step, present, release]);
 
     const toggleLoop = () => {
         const video = videoRef.current;
@@ -498,12 +486,21 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
     return (
         <div ref={boxRef} onPointerDown={event => { keyboardOwner = event.currentTarget; }} className={`@container flex flex-col bg-black ${fullscreen ? 'fixed inset-0 z-[100] m-0 p-0 border-0 w-full h-dvh max-w-none max-h-none overflow-hidden text-foreground touch-pinch-zoom' : ''}`}>
             <div ref={screenRef} className={`relative ${fullscreen ? 'flex-1 min-h-0' : ''}`}>
-            <video
+            {own ? (
+                <canvas
+                    ref={canvasRef}
+                    role="img"
+                    aria-label={title}
+                    onClick={togglePlay}
+                    style={{ background: `center / contain no-repeat url("${poster}")`, ...(!fullscreen && { aspectRatio: width && height ? `${width} / ${height}` : '16 / 9' }) }}
+                    className={`block w-full object-contain cursor-pointer ${fullscreen ? 'h-full' : 'max-h-[72vh]'}`}
+                />
+            ) : <video
                 ref={videoRef}
                 src={src}
                 poster={poster}
                 autoPlay={startTime === undefined}
-                muted={muted}
+                muted
                 loop
                 playsInline
                 disablePictureInPicture
@@ -515,8 +512,7 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
                 onError={onFailure}
                 style={fullscreen ? undefined : { aspectRatio: width && height ? `${width} / ${height}` : '16 / 9' }}
                 className={`block w-full object-contain cursor-pointer ${fullscreen ? 'h-full' : 'max-h-[72vh]'}`}
-            />
-            <canvas ref={canvasRef} hidden aria-hidden="true" className="absolute inset-0 w-full h-full object-contain bg-black pointer-events-none" />
+            />}
             </div>
 
             {failed && (
@@ -602,10 +598,7 @@ export function ClipPlayer({ ref, clipId, src, poster, width, height, title, sta
                         </button>}
                     </div>
 
-                    <button type="button" className={`${iconButton} ml-auto @2xl:ml-0`} onClick={() => setMuted(!muted)} aria-label={muted ? 'Turn sound on' : 'Mute'}>
-                        {muted ? <VolumeX size={18} aria-hidden="true" /> : <Volume2 size={18} aria-hidden="true" />}
-                    </button>
-                    <button type="button" className={iconButton} onClick={toggleFullscreen} aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title="Full screen (f)">
+                    <button type="button" className={`${iconButton} ml-auto @2xl:ml-0`} onClick={toggleFullscreen} aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title="Full screen (f)">
                         {fullscreen ? <Minimize size={18} aria-hidden="true" /> : <Maximize size={18} aria-hidden="true" />}
                     </button>
                 </div>

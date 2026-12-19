@@ -30,10 +30,10 @@ export function NoMatchNote({ left, placeAt, silent, gray }: NoMatchNoteProps) {
             const [a, note] = [left.current, ref.current];
             if (!a || !note) return;
             if (screen !== a.screen) {
-                screen?.removeEventListener('paired', update);
+                screen?.removeEventListener('shown', update);
                 screen = a.screen;
-                // Nouvelle paire d'images : la couleur change en même temps qu'elles.
-                screen.addEventListener('paired', update);
+                // La couleur change en même temps que l'image.
+                screen.addEventListener('shown', update);
             }
             const place = placeAt(a.time());
             // Pendant la lecture, un mot affiché le temps d'une image ne ferait que clignoter.
@@ -48,7 +48,7 @@ export function NoMatchNote({ left, placeAt, silent, gray }: NoMatchNoteProps) {
         return () => {
             cancelAnimationFrame(request);
             if (!screen) return;
-            screen.removeEventListener('paired', update);
+            screen.removeEventListener('shown', update);
             screen.style.filter = '';
         };
     }, [left, placeAt, silent, gray]);

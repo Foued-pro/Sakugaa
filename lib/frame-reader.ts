@@ -24,20 +24,23 @@ export interface FrameReader {
     /** Nombre d'images à demander d'avance. */
     ahead: number;
     count: number;
+    duration: number;
+    /** Images par seconde. */
+    fps: number;
     /** Rang de l'image affichée à ce moment. */
     at: (time: number) => number;
+    /** Début d'une image, en secondes. */
+    start: (order: number) => number;
     /** Milieu d'une image, en secondes. */
     middle: (order: number) => number;
     /** Images à préparer, la plus urgente d'abord ; les autres sont oubliées. */
     want: (orders: number[]) => void;
     get: (order: number) => ImageBitmap | undefined;
-    /** Ce navigateur n'arrive pas à lire cette vidéo. */
-    failed: () => boolean;
     close: () => void;
 }
 
-/** null si ce navigateur ou cette vidéo ne le permet pas. */
-export async function openFrames(source: Source): Promise<FrameReader | null> {
+/** null si ce navigateur ou cette vidéo ne le permet pas ; `onFail` si on ne s'en aperçoit qu'en cours de route. */
+export async function openFrames(source: Source, onFail: () => void): Promise<FrameReader | null> {
     if (typeof VideoDecoder === 'undefined' || typeof createImageBitmap === 'undefined') return null;
     await source.index();
     const track = videoSamples(source.file);
@@ -56,6 +59,8 @@ export async function openFrames(source: Source): Promise<FrameReader | null> {
     const stamps = [...new Set(samples.map(({ time }) => stamp(time)))].sort((a, b) => a - b);
     const starts = [...stamps.map(value => value / 1e6)];
     starts.push(Math.max(track.duration, starts.at(-1)! + 0.001));
+    // La cadence la plus courante : une image tenue plus longtemps ne doit pas la fausser.
+    const gaps = starts.slice(1).map((start, index) => start - starts[index]!).sort((a, b) => a - b);
     const orderOf = new Map(stamps.map((value, order) => [value, order]));
     /** Place de chaque image dans le fichier, et de l'image complète d'où partir pour la lire. */
     const place = new Map<number, number>();
@@ -75,6 +80,7 @@ export async function openFrames(source: Source): Promise<FrameReader | null> {
     let choice = 0;
     let failed = false;
     let closed = false;
+    const fail = () => { failed = true; onFail(); };
     let pumping = false;
 
     let decoder: VideoDecoder | null = null;
@@ -149,7 +155,7 @@ export async function openFrames(source: Source): Promise<FrameReader | null> {
                     // La carte graphique refuse certains fichiers un peu abîmés, que le décodeur logiciel lit très bien.
                     broken = false;
                     stopDecoder();
-                    if (++choice >= choices.length) { failed = true; break; }
+                    if (++choice >= choices.length) { fail(); break; }
                 }
                 const sample = place.get(target)!;
                 const key = keyOf[sample]!;
@@ -174,7 +180,7 @@ export async function openFrames(source: Source): Promise<FrameReader | null> {
                 next++;
             }
         } catch {
-            if (!closed && !broken) failed = true;
+            if (!closed && !broken) fail();
         } finally {
             pumping = false;
             // Une erreur pendant la fin de lecture : on réessaie avec l'autre décodeur.
@@ -185,6 +191,9 @@ export async function openFrames(source: Source): Promise<FrameReader | null> {
     return {
         ahead,
         count: stamps.length,
+        duration: starts.at(-1)!,
+        fps: 1 / gaps[gaps.length >> 1]!,
+        start: order => starts[order]!,
         at: time => {
             let [low, high] = [0, stamps.length - 1];
             while (low < high) {
@@ -201,7 +210,6 @@ export async function openFrames(source: Source): Promise<FrameReader | null> {
             void pump();
         },
         get: order => cache.get(order),
-        failed: () => failed,
         close: () => {
             closed = true;
             wake();
