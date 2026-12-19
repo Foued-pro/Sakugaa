@@ -7,7 +7,8 @@ const MIN_GAP_MS = 12;
 
 /**
  * Vidéo d'ambiance, sans commandes. L'iPhone peut poser les siennes (pause, ±10 s…) sur n'importe quelle vidéo
- * visible : celle-ci reste donc transparente, et ses images sont recopiées dans un canevas, où il ne peut rien ajouter.
+ * visible : un canevas posé dessus recopie donc ses images, et cache ces boutons. La vidéo reste visible dessous :
+ * l'iPhone peut ne pas fournir les images d'une vidéo transparente, et elle prend le relais si la copie échoue.
  * La place de la vidéo et son lancement reviennent au composant qui l'utilise.
  */
 export function SilentVideo({ ref, loop = false }: { ref: RefObject<HTMLVideoElement | null>; loop?: boolean }) {
@@ -38,6 +39,7 @@ export function SilentVideo({ ref, loop = false }: { ref: RefObject<HTMLVideoEle
             canvas.style.opacity = '1';
         };
         const start = () => {
+            video.style.opacity = '1';
             cancelAnimationFrame(request);
             request = requestAnimationFrame(draw);
         };
