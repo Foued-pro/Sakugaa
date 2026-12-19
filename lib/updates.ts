@@ -11,6 +11,16 @@ export interface Update {
 
 export const UPDATES: { date: string; items: Update[] }[] = [
     {
+        date: '2026-12-19',
+        items: [
+            {
+                title: 'Drawings follow the animation more closely',
+                text: 'When you compare a clip with its drawings, each drawing now changes much closer to the moment the animation does, and stays on screen as long as it should. It still gets some frames wrong. If you see one, answer No under the videos and mark the frame, so I know where to look.',
+                link: { href: '/clips/308743?compare=1', label: 'Open a comparison' },
+            },
+        ],
+    },
+    {
         date: '2026-12-18',
         items: [
             {
