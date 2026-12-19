@@ -11,10 +11,8 @@ interface MatchOpinionProps {
     question: string;
     /** Un calage est affiché : on peut demander s'il est bon. */
     asked: boolean;
-    /** Le calage a plusieurs passages, qui se corrigent un par un. */
-    passages: boolean;
-    /** Admin seulement : calage actuel des deux lecteurs, à garder pour tout le monde. */
-    handMade?: ((whole: boolean) => MatchRecord | null) | undefined;
+    /** Admin seulement : image choisie à la main pour un dessin fixe, à garder pour tout le monde. */
+    handMade?: (() => MatchRecord | null) | undefined;
 }
 
 const small = "btn-smooth rounded-full border border-white/15 bg-surface-muted px-3 py-1 text-xs font-semibold text-foreground hover:border-white/35 touch-manipulation";
@@ -27,7 +25,7 @@ const THANKS = {
 const answered = new Set<string>();
 
 /** La recherche peut se tromper : le visiteur dit si le résultat est bon. */
-export function MatchOpinion({ pair, clips, question, asked, passages, handMade }: MatchOpinionProps) {
+export function MatchOpinion({ pair, clips, question, asked, handMade }: MatchOpinionProps) {
     const [before] = useState(() => answered.has(pair));
     const [answer, setAnswer] = useState<keyof typeof THANKS | null>(null);
     const [saved, setSaved] = useState('');
@@ -37,8 +35,8 @@ export function MatchOpinion({ pair, clips, question, asked, passages, handMade 
         if (sent) answered.add(pair);
         setAnswer(!sent ? 'failed' : good ? 'good' : 'bad');
     };
-    const save = async (whole: boolean) => {
-        const result = handMade?.(whole);
+    const save = async () => {
+        const result = handMade?.();
         if (!result) return;
         try {
             await api(`admin/matches/${pair}/save`, 'POST', { clips, result });
@@ -64,10 +62,7 @@ export function MatchOpinion({ pair, clips, question, asked, passages, handMade 
             {handMade && (
                 <div className="flex flex-wrap items-center justify-center gap-2 px-3 py-1 rounded-2xl bg-black/70">
                     {saved || (
-                        <>
-                            <button type="button" onClick={() => void save(true)} className={small}>{passages ? 'Même calage pour toute la vidéo' : 'Enregistrer mon calage'}</button>
-                            {passages && <button type="button" onClick={() => void save(false)} className={small}>Corriger seulement ce passage</button>}
-                        </>
+                        <button type="button" onClick={() => void save()} className={small}>Enregistrer cette image</button>
                     )}
                 </div>
             )}

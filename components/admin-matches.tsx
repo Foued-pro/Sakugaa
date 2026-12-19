@@ -44,7 +44,7 @@ export function AdminMatches() {
                     </li>
                 ))}
             </ul>
-            {Boolean(overview?.list.length) && <p className="mt-4 text-xs text-muted-foreground">Pour en refaire un : ouvre le clip, cale les deux côtés à la main, puis enregistre-le en bas de la comparaison.</p>}
+            {Boolean(overview?.list.length) && <p className="mt-4 text-xs text-muted-foreground">Pour en refaire un : ouvre le clip, puis « Corriger le calage » en bas de la comparaison.</p>}
         </section>
     );
 }

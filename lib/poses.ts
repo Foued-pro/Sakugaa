@@ -215,6 +215,12 @@ const FAST_COST = 0.15;
 const FAST = 2;
 const NEW_SHOT_COST = 0.4;
 const MAX_SKIP = 3;
+/** Prix d'une image où les dessins n'avancent pas comme l'animation. Ferme : sans raison claire, chacun avance d'une image. */
+export const STEADY = 0.15;
+/** Prix d'une pose qui change d'un seul côté : les deux changent ensemble. */
+export const TOGETHER = 0.6;
+/** Presque libre : pour savoir si un plan a ses dessins, pas lesquels montrer. */
+export const LOOSE = 0.01;
 
 /** Glissements voisins, à « reach » crans au plus, et leur distance. */
 function neighbours(reach: number): { slide: number; far: number }[][] {
@@ -252,10 +258,28 @@ export function slidesOf(scores: Float32Array, fresh: boolean[]): number[] {
     return path;
 }
 
+/** Ce qu'on attend du rythme. */
+interface Pace {
+    /** Prix d'une image où les dessins n'avancent pas d'une image. */
+    uneven: number;
+    /** Prix d'un changement de pose d'un seul côté. */
+    apart: number;
+    /** Changement depuis l'image d'avant, de 0 à 1 ; pour « b », selon le nombre d'images passées. */
+    a: number[];
+    b: number[][];
+}
+
+/** Changement de pose, de 0 (image tenue) à 1. */
+const changeOf = (before: Float32Array | undefined, after: Float32Array) => (before ? Math.min(1, Math.max(0, 1 - resemblance(before, after) - STILL_NOISE) / NEW_POSE) : 1);
+const STILL_NOISE = 0.01;
+const NEW_POSE = 0.3;
+export const changesOf = (features: Float32Array[], skip: number): number[] => features.map((feature, index) => (skip ? changeOf(features[index - skip], feature) : 0));
+export const paceOf = (a: Float32Array[], b: Float32Array[]): Pick<Pace, 'a' | 'b'> => ({ a: changesOf(a, 1), b: Array.from({ length: MAX_SKIP + 1 }, (_, skip) => changesOf(b, skip)) });
+
 export interface Pose { /** Image de « b ». */ index: number; score: number }
 
 /** Meilleure suite : les dessins avancent toujours, mais chacun dure le temps qu'il veut. */
-export function followPoses(scores: Float32Array, middle: number[], fresh: boolean[], min: number, max: number): Pose[] {
+export function followPoses(scores: Float32Array, middle: number[], fresh: boolean[], min: number, max: number, pace: Pace): Pose[] {
     const count = middle.length;
     const near = neighbours(1);
     const back: Int32Array[] = [];
@@ -282,8 +306,7 @@ export function followPoses(scores: Float32Array, middle: number[], fresh: boole
                 for (let skip = 0; skip <= (free ? SPAN : MAX_SKIP); skip++) {
                     const before = d + moved - skip;
                     if (before < 0 || before >= SPAN) continue;
-                    // À égalité, une image de chaque côté.
-                    const cost = skip === 1 ? 0 : 0.01;
+                    const cost = (skip === 1 ? 0 : pace.uneven) + (pace.apart && skip <= MAX_SKIP ? pace.apart * Math.abs(pace.a[i]! - pace.b[skip]![j]!) : 0);
                     if (free && totals[free[before]!]! - NEW_SHOT_COST - cost > top) { top = totals[free[before]!]! - NEW_SHOT_COST - cost; from[state] = free[before]!; }
                     if (skip > MAX_SKIP) continue;
                     for (const { slide, far } of near[s]!) {

@@ -1,8 +1,9 @@
 /** Passe des passages trouvés par la recherche aux dessins exacts, image par image. */
+import { piecesOf } from '@/lib/drawings';
 import { FRAME, type Passage } from '@/lib/exact-edges';
 import type { Framing, Gray } from '@/lib/framing';
 import type { Piece } from '@/lib/pieces';
-import { bestOf, cutsOf, followPoses, motionOf, REACH, resemblance, slidesOf, wholeFraming, type DescribeJob, type Pose, type ScoreJob } from '@/lib/poses';
+import { bestOf, cutsOf, followPoses, LOOSE, motionOf, paceOf, REACH, resemblance, slidesOf, STEADY, TOGETHER, wholeFraming, type DescribeJob, type Pose, type ScoreJob } from '@/lib/poses';
 
 /** Toutes les images d'une vidéo, à sa vraie cadence. */
 export interface Film {
@@ -165,20 +166,23 @@ async function drawingsOf({ first, middle, min, max, zoom }: Stretch, a: Film, b
         const after = at + 1 < picked.length && !fresh[picked[at + 1]!] && picked[at + 1]! - index < index - picked[at]!;
         return some[after ? at + 1 : at]!;
     });
-    const path = followPoses(await score(every, slides), places, fresh, min - lowest, max - lowest);
-    if (!path.length) return { drawings: middle.map(() => -1), score: 0 };
+    const scores = await score(every, slides);
+    const changes = paceOf(wholeA, wholeB);
+    const follow = (uneven: number, apart: number) => followPoses(scores, places, fresh, min - lowest, max - lowest, { uneven, apart, ...changes });
+    const [path, loose] = [follow(STEADY, TOGETHER), follow(LOOSE, 0)];
+    if (!path.length || !loose.length) return { drawings: middle.map(() => -1), score: 0 };
 
-    const usual = path.map(pose => pose.score).sort((x, y) => x - y)[path.length >> 1]!;
+    const usual = loose.map(pose => pose.score).sort((x, y) => x - y)[loose.length >> 1]!;
     const averageOf = (poses: Pose[]) => poses.reduce((sum, pose) => sum + pose.score, 0) / Math.max(1, poses.length);
     const weak = (starts: number[], least: number) => starts.flatMap((start, at) => {
-        const own = path.slice(start, starts[at + 1]);
+        const own = loose.slice(start, starts[at + 1]);
         return own.map(() => own.length >= least && averageOf(own) < floor);
     });
-    const cutOf = (index: number) => cutsB.some(cut => path[index - 1]!.index < cut && cut <= path[index]!.index);
+    const cutOf = (index: number) => cutsB.some(cut => loose[index - 1]!.index < cut && cut <= loose[index]!.index);
     // Plans de l'animation, puis morceaux où les dessins changent de plan à leur tour.
     const [byShot, bySpan] = [weak(shots, MIN_SHOT), weak(every.filter(index => !index || fresh[index] || cutOf(index)), MIN_SPAN)];
     const absent = every.map(index => byShot[index]! || bySpan[index]!);
-    const ahead = path.map((pose, index) => (a.starts[first + index]! - b.starts[lowest + pose.index]!) / FRAME);
+    const ahead = loose.map((pose, index) => (a.starts[first + index]! - b.starts[lowest + pose.index]!) / FRAME);
     const inStep = ahead.filter((value, index) => {
         const around = ahead.slice(Math.max(0, index - PACE), index + PACE + 1).sort((x, y) => x - y);
         return Math.abs(value - around[around.length >> 1]!) < EXACT;
@@ -195,7 +199,7 @@ async function drawingsOf({ first, middle, min, max, zoom }: Stretch, a: Film, b
         const lasting = b.starts[lowest + to + 1]! - b.starts[lowest + from]!;
         return a.starts[first + end + 1]! - a.starts[first + start]! <= lasting + LONGER * FRAME;
     });
-    const poor = (index: number) => !roomy[index] && path[index]!.score < usual * POOR;
+    const poor = (index: number) => !roomy[index] && loose[index]!.score < usual * POOR;
     const taken = path.map((pose, index) => {
         if (roomy[index]) return false;
         for (let other = Math.max(0, index - NEIGHBOURS); other <= Math.min(path.length - 1, index + NEIGHBOURS); other++) {
@@ -250,7 +254,7 @@ async function drawingsOf({ first, middle, min, max, zoom }: Stretch, a: Film, b
         if (end - start < MIN_SHOT && result.length > MIN_SPAN && (start > 0 || end < result.length)) result.fill(-1, start, end);
         start = end;
     }
-    return { drawings: result, score: averageOf(path) };
+    return { drawings: result, score: averageOf(loose) };
 }
 
 /** Un plan voisin doit avancer dans les dessins : le même dessin ne sert pas à tous les plans d'à côté. */
@@ -304,38 +308,6 @@ async function neighboursOf(from: { image: number; drawing: number }, direction:
         // Une fin de plan sans dessin : la suite n'est plus juste à côté.
         if (image !== (direction > 0 ? high : low)) return found;
     }
-}
-
-/** Marge gardée avant et après l'image voulue, en part de sa durée. */
-const MARGIN = 0.25;
-const MAX_RATE = 4;
-
-/** Morceaux les plus longs possibles qui montrent chaque fois la bonne image, chacun à sa vitesse. */
-function piecesOf(first: number, drawings: number[], a: Film, b: Film): Piece[] {
-    const pieces: Piece[] = [];
-    let index = 0;
-    while (index < drawings.length) {
-        if (drawings[index]! < 0) { index++; continue; }
-        const anchor = middleOf(a, first + index);
-        const start = middleOf(b, drawings[index]!);
-        let [slowest, fastest] = [0, MAX_RATE];
-        let last = index;
-        for (let next = index + 1; next < drawings.length && drawings[next]! >= 0; next++) {
-            const drawing = drawings[next]!;
-            const margin = (b.starts[drawing + 1]! - b.starts[drawing]!) * MARGIN;
-            const passed = middleOf(a, first + next) - anchor;
-            const low = Math.max(slowest, (b.starts[drawing]! + margin - start) / passed);
-            const high = Math.min(fastest, (b.starts[drawing + 1]! - margin - start) / passed);
-            if (low > high) break;
-            [slowest, fastest, last] = [low, high, next];
-        }
-        // Une image seule garde la vitesse de la vidéo, sans déborder sur le dessin d'après.
-        const rate = Math.min(fastest, Math.max(slowest, 1));
-        const from = a.starts[first + index]!;
-        pieces.push({ from, to: a.starts[first + last + 1]!, offset: start - (anchor - from) * rate - from, ...(Math.abs(rate - 1) > 1e-3 && { rate }) });
-        index = last + 1;
-    }
-    return pieces;
 }
 
 interface Part { first: number; drawings: number[]; zoom: number; score?: number }
@@ -477,5 +449,5 @@ export async function exactPoses(passages: Passage[], a: Film, b: Film, framings
         add({ first, drawings });
     }
     fillShortGaps(result, a, b);
-    return piecesOf(0, result, a, b);
+    return piecesOf(result, a.starts, b.starts);
 }

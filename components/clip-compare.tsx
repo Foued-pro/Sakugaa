@@ -8,13 +8,14 @@ import { SharedTimeline } from "@/components/shared-timeline";
 import { HoldButton } from "@/components/hold-button";
 import { caption, Thumbnail, thumbnailClass } from "@/components/clip-thumbnail";
 import { NoMatchNote } from "@/components/no-match-note";
+import { MatchEditor } from "@/components/match-editor";
 import { MatchOpinion } from "@/components/match-opinion";
 import { MatchPreview, MatchProgressBar, showProgress } from "@/components/match-progress";
 import { matchClips, matchStill, unlockVideos, type FoundStill, type Match } from "@/lib/align";
 import { useAccount } from "@/lib/account";
 import { pairKey, recordOf, type MatchRecord } from "@/lib/match-record";
 import { shareMatch, storedMatch } from "@/lib/match-store";
-import { followRate, hasExtra, paceTo, placeFor, RESEEK, runOf, watchDelay } from "@/lib/pieces";
+import { followRate, hasExtra, paceTo, placeFor, RESEEK, watchDelay, type Piece } from "@/lib/pieces";
 import type { FrameReader } from "@/lib/frame-reader";
 import { openFilms } from "@/lib/films";
 import type { ClipVersion } from "@/app/type/sakugabooru";
@@ -144,6 +145,13 @@ function VersionList({ versions, selected, onSelect, className = 'flex' }: Versi
     );
 }
 
+/** Premier moment où les deux vidéos montrent la même chose. */
+function startOf(pieces: Piece[] | null): [number, number] {
+    if (!pieces) return [0, 0];
+    const start = Math.max(0, pieces[0]!.from, -pieces[0]!.offset);
+    return [start, start + pieces[0]!.offset];
+}
+
 interface ClipCompareProps {
     left: { title: string; versions: ClipVersion[]; initial: ClipVersion };
     right: { title: string; versions: ClipVersion[]; initial: ClipVersion };
@@ -194,10 +202,17 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     const fit = still ? fitStill(still) : undefined;
     const isPlayable = (clip: ClipVersion) => clip.isVideo || linked || (withStill && Boolean(clip.movingSrc) && Boolean(!stillFound || still));
     const found: Match | null = match?.pair === pair ? match : null;
-    const pieces = found?.pieces ?? null;
-    // Premier moment où les deux vidéos montrent la même chose.
-    const startA = pieces ? Math.max(0, pieces[0]!.from, -pieces[0]!.offset) : 0;
-    const startB = pieces ? startA + pieces[0]!.offset : 0;
+    /** Corrections de l'admin, la dernière à la fin ; « saved » : celle qui est enregistrée. */
+    const [edits, setEdits] = useState<{ pair: string; list: Piece[][]; saved: Piece[] | null } | null>(null);
+    const edited = edits?.pair === pair ? edits : null;
+    const pieces = edited?.list.at(-1) ?? found?.pieces ?? null;
+    /** Recherche refaite par l'admin : le calage enregistré est ignoré. */
+    const [redone, setRedone] = useState('');
+    /** L'admin tient un dessin : seule l'animation avance. */
+    const holding = useRef(false);
+    const [startA, startB] = startOf(pieces);
+    // Les lecteurs s'ouvrent sur le calage trouvé : une correction ne doit pas les ramener au début.
+    const [openA, openB] = startOf(found?.pieces ?? null);
     const [leftSrc, rightSrc] = found?.sources ?? [leftClip, rightClip].map(clip => (clip.movingSrc && still?.source) || clip.movingSrc) as [string, string];
     /** Vidéos à ouvrir, une fois leur calage connu. Nos lecteurs n'arrivent qu'ensuite ; ceux du navigateur ne servent que s'il ne sait pas sortir les images. */
     const toOpen = found || still ? `${leftClip.movingSrc && leftSrc} ${rightClip.movingSrc && rightSrc}` : '';
@@ -263,7 +278,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
 
     const play = useCallback(async () => {
         const [a, b] = [leftRef.current, rightRef.current];
-        if (!a || !b || loopRequest.current) return;
+        if (!a || !b || loopRequest.current || holding.current) return;
         a.video.pause();
         b.video.pause();
         a.setSpeed(speed);
@@ -461,6 +476,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         if (repeated && (a.video.seeking || b.video.seeking)) return;
         // Au bout d'une des vidéos, on s'arrête : continuer d'un seul côté casserait le calage.
         if (!a.canStep(direction)) return;
+        if (holding.current) return a.step(direction);
         const place = placeAt(a.time() + direction * FRAME);
         if (place) {
             if (place.time <= 0 || place.time >= b.video.duration) return;
@@ -482,14 +498,14 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
         const originals: Match = { pieces: null, sources: [`${leftClip.movingSrc}?compare`, `${rightClip.movingSrc}?compare`] };
         const key = pairKey(leftClip.movingSrc, rightClip.movingSrc);
         const search = async (): Promise<Match> => {
-            const stored = await storedMatch(key, [leftClip.movingSrc, rightClip.movingSrc]);
+            const stored = redone === pair ? null : await storedMatch(key, [leftClip.movingSrc, rightClip.movingSrc]);
             signal.throwIfAborted();
             if (stored && 'pieces' in stored) return { ...originals, pieces: stored.pieces, fps: stored.fps };
             const result = await matchClips(leftClip.movingSrc, rightClip.movingSrc, signal, progress => {
                 setBlocked(progress.blocked ? pair : '');
                 showProgress(rootRef.current, progress);
             });
-            if (!signal.aborted) shareMatch(key, [leftClip.id, rightClip.id], recordOf(result.pieces, result.fps));
+            if (!signal.aborted && redone !== pair) shareMatch(key, [leftClip.id, rightClip.id], recordOf(result.pieces, result.fps));
             return result;
         };
         search()
@@ -500,7 +516,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                 else setUnreadable(pair);
             });
         return () => controller.abort();
-    }, [linked, leftClip, rightClip, pair]);
+    }, [linked, leftClip, rightClip, pair, redone]);
 
     useEffect(() => {
         if (!toOpen) return;
@@ -553,31 +569,50 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     const admin = useAccount()?.admin;
     const [first, second] = withStill && !leftClip.movingSrc ? [rightClip, leftClip] : [leftClip, rightClip];
     const storeKey = pairKey(first.movingSrc, withStill ? second.imageSrc : second.movingSrc);
-    /** Calage fait à la main : pour toute la vidéo, ou seulement pour le passage affiché. */
-    const handMade = (whole: boolean): MatchRecord | null => {
-        const [a, b] = [leftRef.current, rightRef.current];
-        if (withStill) {
-            const player = a ?? b;
-            return still && player ? { still: { ...still, time: player.time(), sure: true } } : null;
-        }
-        if (!a || !b) return null;
-        const offset = b.time() - a.time();
-        if (whole || !pieces) return recordOf([{ from: Math.max(0, -offset), to: a.video.duration, offset }], found?.fps);
-        const at = Math.max(0, pieces.findLastIndex(piece => piece.from <= a.time()));
-        const [from, to] = runOf(pieces, at);
-        const moved = offset - placeFor(pieces, a.time()).offset;
-        return recordOf(pieces.map((piece, index) => (index >= from && index <= to ? { from: piece.from, to: piece.to, offset: piece.offset + moved, ...(piece.rate !== undefined && { rate: piece.rate }) } : piece)), found?.fps);
+    /** Image choisie à la main pour un dessin fixe. */
+    const handMade = (): MatchRecord | null => {
+        const player = leftRef.current ?? rightRef.current;
+        return still && player ? { still: { ...still, time: player.time(), sure: true } } : null;
     };
     const shown = withStill ? still?.time != null : pieces !== null;
-    const opinion = storeKey && !searching && (shown || (admin && (linked || still))) && (
+    const opinion = storeKey && !searching && (shown || (admin && still)) && (
         <MatchOpinion
             key={storeKey}
             pair={storeKey}
             clips={[first.id, second.id]}
             question={withStill ? 'Is this the right frame?' : 'Do both sides line up?'}
             asked={shown}
-            passages={pieces !== null && runOf(pieces, 0)[1] < pieces.length - 1}
-            handMade={admin ? handMade : undefined}
+            handMade={admin && still ? handMade : undefined}
+        />
+    );
+    const hold = (held: boolean) => {
+        pause();
+        holding.current = held;
+    };
+    /** Après une correction, l'image de droite est celle du nouveau calage. */
+    const applyEdits = (list: Piece[][], saved: Piece[] | null) => {
+        pause();
+        setEdits({ pair, list, saved });
+        const [a, b, next] = [leftRef.current, rightRef.current, list.at(-1) ?? found?.pieces];
+        if (a && b && next) b.seek(placeFor(next, a.time()).time);
+    };
+    const editor = admin && linked && storeKey && !searching && filmA && filmB && (
+        <MatchEditor
+            key={storeKey}
+            pair={storeKey}
+            clips={[leftClip.id, rightClip.id]}
+            left={leftRef}
+            right={rightRef}
+            films={[filmA, filmB]}
+            pieces={pieces}
+            fps={found?.fps ?? [filmA.fps, filmB.fps]}
+            changed={pieces !== (edited?.saved ?? (redone === pair ? null : found?.pieces ?? null))}
+            canUndo={Boolean(edited?.list.length)}
+            onHold={hold}
+            onChange={next => applyEdits([...edited?.list ?? [], next], edited?.saved ?? null)}
+            onUndo={() => applyEdits(edited?.list.slice(0, -1) ?? [], edited?.saved ?? null)}
+            onSaved={() => setEdits({ pair, list: edited?.list ?? [], saved: pieces })}
+            onSearch={() => { hold(false); setEdits(null); setMatch(null); setRedone(pair); }}
         />
     );
 
@@ -640,7 +675,8 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
     }, [linked, step, play, pause]);
 
     const choose = (select: (version: ClipVersion) => void) => (version: ClipVersion) => {
-        pause();
+        hold(false);
+        setRedone('');
         select(version);
     };
 
@@ -673,8 +709,8 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
             )}
             </div>
             <div ref={stageRef} className={stacked ? `grid grid-cols-1 w-full max-w-[min(100%,124vh)] mx-auto mt-auto ${searching ? 'mb-auto' : ''}` : `grid grid-cols-1 lg:grid-cols-2 ${bare ? 'gap-3' : 'gap-6'} my-auto`}>
-                <Side title={left.title} versions={left.versions} selected={leftClip} playable={isPlayable(leftClip)} onSelect={choose(setLeftClip)} playerRef={leftRef} searching={searching} src={leftSrc} film={filmA ?? undefined} fps={filmA?.fps ?? found?.fps?.[0]} startTime={startTime(startA)} fit={fit} stacked={stacked} bare={bare} clip={stacked && leftOnTop ? LEFT_OF_CUT : undefined} />
-                <Side title={right.title} versions={right.versions} selected={rightClip} playable={isPlayable(rightClip)} onSelect={choose(setRightClip)} playerRef={rightRef} searching={searching} src={rightSrc} film={filmB ?? undefined} fps={filmB?.fps ?? found?.fps?.[1]} startTime={startTime(startB)} fit={fit} stacked={stacked} bare={bare} clip={stacked && !leftOnTop ? RIGHT_OF_CUT : undefined} note={pieces && pieces.length > 1 && <NoMatchNote left={leftRef} placeAt={placeAt} silent={stacked} gray={gray} />} />
+                <Side title={left.title} versions={left.versions} selected={leftClip} playable={isPlayable(leftClip)} onSelect={choose(setLeftClip)} playerRef={leftRef} searching={searching} src={leftSrc} film={filmA ?? undefined} fps={filmA?.fps ?? found?.fps?.[0]} startTime={startTime(openA)} fit={fit} stacked={stacked} bare={bare} clip={stacked && leftOnTop ? LEFT_OF_CUT : undefined} />
+                <Side title={right.title} versions={right.versions} selected={rightClip} playable={isPlayable(rightClip)} onSelect={choose(setRightClip)} playerRef={rightRef} searching={searching} src={rightSrc} film={filmB ?? undefined} fps={filmB?.fps ?? found?.fps?.[1]} startTime={startTime(openB)} fit={fit} stacked={stacked} bare={bare} clip={stacked && !leftOnTop ? RIGHT_OF_CUT : undefined} note={pieces && pieces.length > 1 && <NoMatchNote left={leftRef} placeAt={placeAt} silent={stacked} gray={gray} />} />
                 {stacked && !searching && (
                     <div className="relative z-[2] self-start [grid-area:1/1] aspect-video">
                         <Reveal box={stageRef} input={cutRef} left={left.title} right={right.title} />
@@ -758,6 +794,7 @@ export function ClipCompare({ left, right }: ClipCompareProps) {
                     {opinion}
                 </div>
             )}
+            {editor}
         </div>
     );
 }
