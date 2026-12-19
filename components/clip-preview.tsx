@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ClipImage } from "@/components/clip-image";
+import { SilentVideo } from "@/components/silent-video";
 
 const HOVER_DELAY = 120;
 const SETTLE_DELAY = 250;
@@ -77,7 +78,6 @@ export function shouldSaveData() {
 
 function PreviewVideo({ src }: { src: string }) {
     const ref = useRef<HTMLVideoElement>(null);
-    const [playing, setPlaying] = useState(false);
     const [blocked, setBlocked] = useState(false);
 
     useEffect(() => {
@@ -98,22 +98,7 @@ function PreviewVideo({ src }: { src: string }) {
 
     if (blocked) return null;
 
-    return (
-        <>
-            <video
-                ref={ref}
-                muted
-                loop
-                playsInline
-                disablePictureInPicture
-                disableRemotePlayback
-                tabIndex={-1}
-                aria-hidden="true"
-                onPlaying={() => setPlaying(true)}
-                className={`preview-video absolute inset-0 w-full h-full object-cover pointer-events-none ${playing ? 'opacity-100' : 'opacity-0'}`}
-            />
-        </>
-    );
+    return <SilentVideo ref={ref} loop />;
 }
 
 interface ClipPreviewProps {

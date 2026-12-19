@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { shouldSaveData } from "@/components/clip-preview";
 import { LinkPending } from "@/components/link-pending";
+import { SilentVideo } from "@/components/silent-video";
 import { knownPieces } from "@/lib/known-matches";
 import { paceTo, placeFor, RESEEK } from "@/lib/pieces";
 
@@ -19,7 +20,6 @@ export function CompareDemo({ href, title, left, right }: CompareDemoProps) {
     const boxRef = useRef<HTMLAnchorElement>(null);
     const leftRef = useRef<HTMLVideoElement>(null);
     const rightRef = useRef<HTMLVideoElement>(null);
-    const [shown, setShown] = useState(false);
 
     useEffect(() => {
         const [box, a, b] = [boxRef.current, leftRef.current, rightRef.current];
@@ -45,7 +45,7 @@ export function CompareDemo({ href, title, left, right }: CompareDemoProps) {
             if (a.ended || b.ended || a.currentTime >= last.to - 2 * HALF_FRAME || a.currentTime < piece.from) return restart();
             if (a.paused || b.paused) {
                 // Lecture refusée (économie d'énergie) : la première image reste affichée.
-                Promise.all([a.play(), b.play()]).then(() => setShown(true), () => cancelAnimationFrame(request));
+                Promise.all([a.play(), b.play()]).catch(() => cancelAnimationFrame(request));
                 return;
             }
             const { time } = placeFor(pieces, a.currentTime);
@@ -92,17 +92,7 @@ export function CompareDemo({ href, title, left, right }: CompareDemoProps) {
             {[{ side: left, ref: leftRef }, { side: right, ref: rightRef }].map(({ side, ref }) => (
                 <span key={side.label} className="relative block aspect-video overflow-hidden rounded-2xl border border-border bg-card transition-colors duration-200 group-hover:border-white/30">
                     <img src={side.poster} alt={`${title}, ${side.label.toLowerCase()}`} width={1280} height={720} loading="lazy" className="absolute inset-0 w-full h-full object-cover text-transparent" />
-                    <video
-                        ref={ref}
-                        muted
-                        playsInline
-                        preload="auto"
-                        disablePictureInPicture
-                        disableRemotePlayback
-                        tabIndex={-1}
-                        aria-hidden="true"
-                        className={`preview-video absolute inset-0 w-full h-full object-cover pointer-events-none ${shown ? 'opacity-100' : 'opacity-0'}`}
-                    />
+                    <SilentVideo ref={ref} />
                     <span className="absolute top-4 left-4 rounded-full bg-black/65 px-3 py-0.5 text-xs font-bold text-white">{side.label}</span>
                 </span>
             ))}

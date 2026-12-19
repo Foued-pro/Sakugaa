@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { shouldSaveData } from "@/components/clip-preview";
+import { SilentVideo } from "@/components/silent-video";
 
 /**
  * Clip vedette lancé tout seul, par-dessus sa première image. Il démarre une fois
@@ -10,7 +11,6 @@ import { shouldSaveData } from "@/components/clip-preview";
  */
 export function HeroVideo({ src }: { src: string }) {
     const ref = useRef<HTMLVideoElement>(null);
-    const [playing, setPlaying] = useState(false);
 
     useEffect(() => {
         const video = ref.current;
@@ -36,18 +36,5 @@ export function HeroVideo({ src }: { src: string }) {
         };
     }, [src]);
 
-    return (
-        <video
-            ref={ref}
-            muted
-            loop
-            playsInline
-            disablePictureInPicture
-            disableRemotePlayback
-            tabIndex={-1}
-            aria-hidden="true"
-            onPlaying={() => setPlaying(true)}
-            className={`preview-video absolute inset-0 w-full h-full object-cover pointer-events-none ${playing ? 'opacity-100' : 'opacity-0'}`}
-        />
-    );
+    return <SilentVideo ref={ref} loop />;
 }
