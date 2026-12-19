@@ -60,6 +60,14 @@ function parseStill(value: unknown): StillRecord | null {
     };
 }
 
+/** Image signalée par un visiteur : le dessin montré n'est pas le bon. Numéros comptés à partir de 1, comme à l'écran. */
+export interface WrongFrame { /** Moment de l'animation, en secondes. */ time: number; frame: number; drawing: number }
+const MAX_FRAMES = MAX_SECONDS * MAX_FPS;
+export function parseWrongFrame(value: unknown): WrongFrame | null {
+    const { time, frame, drawing } = object(value) ?? {};
+    return within(time, 0, MAX_SECONDS) && within(frame, 1, MAX_FRAMES) && within(drawing, 1, MAX_FRAMES) ? { time: tidy(time), frame: Math.round(frame), drawing: Math.round(drawing) } : null;
+}
+
 /** Résultat reçu, contrôlé champ par champ ; undefined s'il n'est pas valable. */
 export function parseRecord(value: unknown): MatchRecord | undefined {
     const body = object(value);

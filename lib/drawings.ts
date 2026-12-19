@@ -1,5 +1,5 @@
 /** Calage image par image : pour chaque image de l'animation, le rang de son dessin, ou -1 s'il n'existe pas. */
-import { momentIn, type Piece } from '@/lib/pieces';
+import type { Piece } from '@/lib/pieces';
 
 /** Marge gardée avant et après l'image voulue, en part de sa durée. */
 const MARGIN = 0.25;
@@ -33,29 +33,4 @@ export function piecesOf(drawings: number[], startsA: number[], startsB: number[
         index = last + 1;
     }
     return pieces;
-}
-
-/** L'inverse : le dessin de chaque image, d'après le calage. */
-export function drawingsIn(pieces: Piece[], startsA: number[], startsB: number[]): number[] {
-    return startsA.slice(0, -1).map((_, index) => {
-        const time = middleOf(startsA, index);
-        const piece = pieces.findLast(({ from }) => from <= time);
-        if (!piece || time >= piece.to) return -1;
-        const other = momentIn(piece, time);
-        return other < 0 || other >= startsB.at(-1)! ? -1 : startsB.findLastIndex(start => start <= other);
-    });
-}
-
-/**
- * Montre ce dessin de la première à la dernière image données, ou aucun (-1). Les dessins voisins
- * sont raccourcis pour lui laisser la place : ils ne reviennent jamais en arrière.
- */
-export function holdDrawing(drawings: number[], first: number, last: number, drawing: number): number[] {
-    const result = drawings.map((own, index) => (index >= first && index <= last ? drawing : own));
-    if (drawing < 0) return result;
-    // Un autre plan peut aller chercher ses dessins plus tôt ou plus loin : on s'arrête avant lui.
-    const follows = (index: number) => drawings[index]! >= 0 && drawings[index + 1]! >= 0 && drawings[index]! <= drawings[index + 1]!;
-    for (let index = last + 1; index < drawings.length && follows(index - 1) && drawings[index]! < drawing; index++) result[index] = drawing;
-    for (let index = first - 1; index >= 0 && follows(index) && drawings[index]! > drawing; index--) result[index] = drawing;
-    return result;
 }

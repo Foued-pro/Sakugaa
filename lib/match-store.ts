@@ -1,5 +1,5 @@
 import { knownPieces } from '@/lib/known-matches';
-import { parseRecord, type MatchRecord } from '@/lib/match-record';
+import { parseRecord, type MatchRecord, type WrongFrame } from '@/lib/match-record';
 
 /** Sans réponse à temps, on fait la recherche comme avant. */
 const TIMEOUT_MS = 2500;
@@ -24,4 +24,4 @@ export function shareMatch(pair: string, clips: [number, number], result: MatchR
     if (pair) void send('/api/match', { pair, clips, result });
 }
 
-export const rateMatch = (pair: string, clips: [number, number], good: boolean) => send('/api/match/feedback', { pair, clips, good });
+export const rateMatch = (pair: string, clips: [number, number], good: boolean, wrong?: WrongFrame) => send('/api/match/feedback', { pair, clips, good, wrong });

@@ -13,7 +13,7 @@ export function AdminMatches() {
     const [problem, setProblem] = useState('');
     useEffect(() => { api<MatchOverview>('admin/matches').then(setOverview, error => setProblem(errorCode(error))); }, []);
 
-    const decide = async (row: MatchToCheck, action: 'keep' | 'none') => {
+    const decide = async (row: MatchToCheck, action: 'keep' | 'redo' | 'none') => {
         setProblem('');
         try {
             await api(`admin/matches/${row.pair}/${action}`, 'POST', { clips: [row.leftId, row.rightId] });
@@ -37,14 +37,26 @@ export function AdminMatches() {
                         <p className="text-muted-foreground">
                             {[`${row.bad} non, ${row.good} oui`, row.doubted && 'un visiteur a trouvé un autre calage', row.verified && 'déjà vérifié', moment.format(new Date(row.last * 1000))].filter(Boolean).join(' · ')}
                         </p>
+                        {row.wrong.length > 0 && (
+                            <p className="mt-1 text-muted-foreground">
+                                Images signalées :{' '}
+                                {row.wrong.map(({ frame, drawing, time, votes }, index) => (
+                                    <span key={frame}>
+                                        {index > 0 && ', '}
+                                        <a href={`/clips/${row.leftId}?compare=1&with=${row.rightId}&at=${time}`} target="_blank" title={`Dessin ${drawing}`} className="text-foreground hover:underline">{frame}</a>
+                                        {votes > 1 && ` (${votes} fois)`}
+                                    </span>
+                                ))}
+                            </p>
+                        )}
                         <div className="mt-2 flex flex-wrap gap-2">
                             <button type="button" onClick={() => void decide(row, 'keep')} className={button}>Le calage est bon</button>
+                            <button type="button" onClick={() => void decide(row, 'redo')} className={button}>Refaire la recherche</button>
                             <button type="button" onClick={() => void decide(row, 'none')} className={button}>Aucun calage possible</button>
                         </div>
                     </li>
                 ))}
             </ul>
-            {Boolean(overview?.list.length) && <p className="mt-4 text-xs text-muted-foreground">Pour en refaire un : ouvre le clip, puis « Corriger le calage » en bas de la comparaison.</p>}
         </section>
     );
 }

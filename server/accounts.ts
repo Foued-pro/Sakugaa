@@ -5,14 +5,14 @@
  * l'identifiant du compte connecté, jamais un identifiant envoyé par le navigateur.
  */
 import { MAX_FAVORITES, mentions, parseComment, parseName, REPORT_REASONS } from '../lib/account-rules';
-import { PAIR, parseRecord } from '../lib/match-record';
+import { PAIR } from '../lib/match-record';
 import { rateLimitKey } from '../lib/rate-limit';
 import { collectStats, tidyEmpty, type AnalyticsEnv } from './analytics';
 import { saveAvatar, serveAvatar } from './avatar';
 import { allowed, isReady, siteOrigin, type AccountEnv, type ReadyEnv } from './env';
 import { finishLogin, startLogin } from './google';
 import { fail, json, readJson as readBody } from './http';
-import { keepMatch, matchesToCheck, parseClips, saveMatch } from './matches';
+import { keepMatch, matchesToCheck, parseClips, redoMatch, refuseMatch } from './matches';
 import { clearedCookies, currentUser, now, type SessionUser } from './session';
 
 const ROUTES = /^\/api\/(auth|me|avatar|favorites|comments|notifications|admin)(\/|$)/;
@@ -238,9 +238,11 @@ async function moderate(request: Request, [kind, id = '', action]: string[], env
         if (request.method === 'GET') return json(await matchesToCheck(env.DB));
         const body = await readJson(request);
         const clips = parseClips(body?.clips);
-        const result = action === 'none' ? { pieces: null } : action === 'save' ? parseRecord(body?.result) : undefined;
-        if (request.method !== 'POST' || !PAIR.test(id) || !clips || (action !== 'keep' && !result)) return fail(400, 'invalid');
-        await (result ? saveMatch(env.DB, id, clips, result) : keepMatch(env.DB, id));
+        if (request.method !== 'POST' || !PAIR.test(id) || !clips) return fail(400, 'invalid');
+        if (action === 'keep') await keepMatch(env.DB, id);
+        else if (action === 'redo') await redoMatch(env.DB, id);
+        else if (action === 'none') await refuseMatch(env.DB, id, clips);
+        else return fail(400, 'invalid');
         return json({ ok: true });
     }
     if (request.method === 'GET' && kind === 'comments') {

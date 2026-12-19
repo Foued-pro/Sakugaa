@@ -1,70 +1,57 @@
 "use client";
 
 import { useState } from "react";
-import { api, errorCode } from "@/lib/account";
-import type { MatchRecord } from "@/lib/match-record";
+import type { WrongFrame } from "@/lib/match-record";
 import { rateMatch } from "@/lib/match-store";
 
 interface MatchOpinionProps {
     pair: string;
     clips: [number, number];
     question: string;
-    /** Un calage est affiché : on peut demander s'il est bon. */
-    asked: boolean;
-    /** Admin seulement : image choisie à la main pour un dessin fixe, à garder pour tout le monde. */
-    handMade?: (() => MatchRecord | null) | undefined;
+    /** Arrête la lecture et donne l'image affichée ; absent pour un dessin fixe. */
+    wrongFrame?: (() => WrongFrame | null) | undefined;
 }
 
 const small = "btn-smooth rounded-full border border-white/15 bg-surface-muted px-3 py-1 text-xs font-semibold text-foreground hover:border-white/35 touch-manipulation";
-const THANKS = {
-    good: 'Thanks!',
-    bad: 'Thanks, I\'ll take a look. You can still line it up by hand.',
-    failed: 'That didn\'t go through. Please try again later.',
-};
+const FAILED = 'That didn\'t go through. Please try again later.';
 /** Réponses données depuis l'ouverture du site : la question n'est pas reposée. */
 const answered = new Set<string>();
 
-/** La recherche peut se tromper : le visiteur dit si le résultat est bon. */
-export function MatchOpinion({ pair, clips, question, asked, handMade }: MatchOpinionProps) {
+/** La recherche peut se tromper : le visiteur dit si le résultat est bon et, sinon, à quelles images. */
+export function MatchOpinion({ pair, clips, question, wrongFrame }: MatchOpinionProps) {
     const [before] = useState(() => answered.has(pair));
-    const [answer, setAnswer] = useState<keyof typeof THANKS | null>(null);
-    const [saved, setSaved] = useState('');
+    const [step, setStep] = useState<'ask' | 'frames' | 'end'>('ask');
+    const [message, setMessage] = useState('');
 
     const rate = async (good: boolean) => {
         const sent = await rateMatch(pair, clips, good);
         if (sent) answered.add(pair);
-        setAnswer(!sent ? 'failed' : good ? 'good' : 'bad');
+        const more = sent && !good && wrongFrame;
+        setMessage(!sent ? FAILED : good ? 'Thanks!' : more ? 'Stop on a frame where the drawing is wrong, then mark it.' : 'Thanks, I\'ll take a look.');
+        setStep(more ? 'frames' : 'end');
     };
-    const save = async () => {
-        const result = handMade?.();
-        if (!result) return;
-        try {
-            await api(`admin/matches/${pair}/save`, 'POST', { clips, result });
-            setSaved('Enregistré pour tout le monde. Recharge la page pour le voir.');
-        } catch (error) {
-            setSaved(`Pas enregistré (${errorCode(error)}).`);
-        }
+    const mark = async () => {
+        const wrong = wrongFrame?.();
+        if (!wrong) return;
+        const sent = await rateMatch(pair, clips, false, wrong);
+        setMessage(sent ? `Frame ${wrong.frame} marked. Mark another one if you see it.` : FAILED);
     };
 
+    if (before) return null;
     return (
-        <div className="flex flex-col items-center gap-2 text-sm text-muted-foreground">
-            {asked && !before && (
-                <div role="status" className="flex items-center gap-2 px-3 py-1 rounded-full bg-black/70">
-                    {answer ? THANKS[answer] : (
-                        <>
-                            {question}
-                            <button type="button" onClick={() => void rate(true)} className={small}>Yes</button>
-                            <button type="button" onClick={() => void rate(false)} className={small}>No</button>
-                        </>
-                    )}
-                </div>
+        <div role="status" className="flex flex-wrap items-center justify-center gap-2 px-3 py-1 rounded-2xl bg-black/70 text-sm text-center text-muted-foreground">
+            {step === 'ask' ? question : message}
+            {step === 'ask' && (
+                <>
+                    <button type="button" onClick={() => void rate(true)} className={small}>Yes</button>
+                    <button type="button" onClick={() => void rate(false)} className={small}>No</button>
+                </>
             )}
-            {handMade && (
-                <div className="flex flex-wrap items-center justify-center gap-2 px-3 py-1 rounded-2xl bg-black/70">
-                    {saved || (
-                        <button type="button" onClick={() => void save()} className={small}>Enregistrer cette image</button>
-                    )}
-                </div>
+            {step === 'frames' && (
+                <>
+                    <button type="button" onClick={() => void mark()} className={small}>Mark this frame</button>
+                    <button type="button" onClick={() => { setMessage('Thanks, I\'ll take a look.'); setStep('end'); }} className={small}>Done</button>
+                </>
             )}
         </div>
     );
