@@ -35,6 +35,8 @@ interface IndexFile {
     characters?: Record<string, string[]>;
 }
 
+interface Character { text: string; entry: Entry }
+
 export interface TagIndex {
     tags: { entry: Entry; key: string }[];
     byName: Map<string, Entry>;
@@ -43,14 +45,26 @@ export interface TagIndex {
     /** Synonymes et autres noms, tels qu'affichés. */
     others: { key: string; text: string; entry: Entry }[];
     /** Personnages connus (« sasuke ») et leur anime. */
-    characters: Map<string, { text: string; entry: Entry }>;
+    characters: Map<string, Character>;
     /** Saisons et films de chaque anime. */
     parts: AnimeParts;
     /** Pour retrouver un nom mal écrit ; préparé à la première faute. */
     typos?: TypoIndex<Entry>;
+    characterTypos?: TypoIndex<Character>;
 }
 
 const typosOf = (index: TagIndex) => index.typos ??= buildTypoIndex([...index.byKey].map(([key, entry]) => ({ key, count: entry[2], value: entry })));
+
+/** Personnage au nom mal écrit : « megumi rushiguro ». Aucun si deux anime différents conviennent autant. */
+function closestCharacter(index: TagIndex, key: string): Character | undefined {
+    if (SCENE.has(key)) return undefined;
+    index.characterTypos ??= buildTypoIndex([...index.characters].map(([name, person]) => ({ key: name, count: person.entry[2], value: person })));
+    for (const most of [1, 2]) {
+        const [first, ...others] = closest(index.characterTypos, key, 5, undefined, most);
+        if (first) return others.every(({ entry }) => entry === first.entry) ? first : undefined;
+    }
+    return undefined;
+}
 
 /** « dragon_ball » n'est que le premier anime : on mène à « dragon_ball_series », sauf si elle est moins complète. */
 function wholeSeries(byName: Map<string, Entry>, entry: Entry): Entry {
@@ -176,7 +190,10 @@ export function suggest(index: TagIndex, text: string, allowed: (name: string, k
         const [only, ...others] = askedSeason(query) ? understand(index, text).tags : [];
         const season = only && !others.length ? index.byName.get(only) : undefined;
         if (season && ok(season)) return [{ name: season[0], kind: season[1], count: season[2] }];
-        return closest(typosOf(index), query, limit, ok).map(([name, kind, count]) => ({ name, kind, count }));
+        const close = closest(typosOf(index), query, limit, ok);
+        const person = close.length ? undefined : closestCharacter(index, query);
+        if (person && ok(person.entry)) return [{ name: person.entry[0], kind: person.entry[1], count: person.entry[2], via: person.text }];
+        return close.map(([name, kind, count]) => ({ name, kind, count }));
     }
     const byCount = [...via.keys(), ...people.keys()].sort((a, b) => b[2] - a[2]);
     return [...new Set([...(exact && ok(exact) ? [exact] : []), ...starts, ...byCount, ...contains])].slice(0, limit).map(entry => {
@@ -402,6 +419,9 @@ export function understand(index: TagIndex, text: string, picked = false): Under
     const close = exact.missed.length ? split(index, words, true) : exact;
     const corrected = fromWords.length > 0 || close.missed.length < exact.missed.length;
     const { found, missed } = close.missed.length < exact.missed.length ? close : exact;
+    // Il reste un mot inconnu : c'est peut-être un personnage mal écrit.
+    const person = missed.length && !picked ? closestCharacter(index, words.join(' ')) : undefined;
+    if (person) return { tags: [person.entry[0]], missed: '', otherAnime: [], typed: text.trim() };
     // Rien de reconnu : on cherche le texte tel quel, la page dira qu'il n'y a rien.
     if (!found.length) return { tags: typed ? [typed] : [], missed: '', otherAnime: [] };
     const names = (kind: (k: TagKind) => boolean) => [...new Set(found.filter(entry => kind(entry[1])).map(entry => entry[0]))];
